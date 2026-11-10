@@ -3,6 +3,11 @@
 # container: job 이 docker.sock 으로 형제 컨테이너를 만들 때 _work·externals 경로가 호스트에서도 같아야 하기 때문이다.
 FROM ghcr.io/actions/actions-runner:latest
 USER root
+# apt 서버를 국내 미러로 — 해외 기본 서버(archive·security.ubuntu.com)가 느리거나 응답하지 않아 job 의
+# `apt-get update` 가 37초~7분 걸렸다(2026-11-10, 미러 3초). job 안의 apt 도 이 설정을 따른다.
+# 맨 앞에 두어 아래 apt 층들도 미러로 받는다(이미지를 처음부터 빌드할 때 빠르다).
+RUN sed -i 's#http://archive.ubuntu.com/ubuntu/#http://mirror.kakao.com/ubuntu/#; s#http://security.ubuntu.com/ubuntu/#http://mirror.kakao.com/ubuntu/#' \
+      /etc/apt/sources.list.d/ubuntu.sources
 # 호스트 슬롯 디렉터리 소유자(jacob, uid/gid 1004)와 맞춘다.
 RUN groupmod -g 1004 runner && usermod -u 1004 runner && chown -R runner:runner /home/runner
 # hosted 러너(actions/runner-images Ubuntu 24.04)의 «Installed apt packages» 중 빌드·스크립트에 쓰이는 것과
@@ -35,14 +40,10 @@ RUN install -d -m 0755 /etc/apt/keyrings \
 # hosted 러너처럼 /opt 에 쓸 수 있게 한다 — 공용 빌드(derived-build)가 actions/cache 로 SDK 를 /opt/rockchip-sdk 에 푼다.
 RUN chown runner:runner /opt
 USER runner
-# apt 서버를 국내 미러로 — 해외 기본 서버(archive·security.ubuntu.com)가 느리거나 응답하지 않아 job 의
-# `apt-get update` 가 37초~7분 걸렸다(2026-11-10, 미러 3초). job 안의 apt 도 이 설정을 따른다.
-# 자주 쓰는 패키지는 미리 넣는다 — job 마다 받아 풀고(sde 에 ~150MB 쓰기) 지우는 일을 없앤다.
+# 자주 쓰는 패키지는 미리 넣는다 — job 마다 받아 풀고(~150MB 쓰기) 지우는 일을 없앤다.
 #   qemu-user-static: s3000abr Build(build / build)가 매번 설치
-# 맨 끝에 두는 이유: 앞 층(apt 708MB·nodejs·gh)을 캐시 그대로 쓰고 이 층만 다시 만든다.
+# 맨 끝 층이라 패키지를 더할 때 앞 층(apt 708MB·nodejs·gh) 캐시를 그대로 쓴다.
 USER root
-RUN sed -i 's#http://archive.ubuntu.com/ubuntu/#http://mirror.kakao.com/ubuntu/#; s#http://security.ubuntu.com/ubuntu/#http://mirror.kakao.com/ubuntu/#' \
-      /etc/apt/sources.list.d/ubuntu.sources \
-    && apt-get update && apt-get install -y --no-install-recommends qemu-user-static \
+RUN apt-get update && apt-get install -y --no-install-recommends qemu-user-static \
     && rm -rf /var/lib/apt/lists/*
 USER runner

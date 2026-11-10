@@ -20,9 +20,10 @@ litbig-git org 의 GitHub Actions 셀프호스트 러너를 Z840C 서버에서 �
 |---|---|---|
 | sdc (SSD) | `/` (`/tmp`, `/var/tmp` 포함) | OS, 로거 로그 `/var/tmp/iolog-jacob/` |
 | sdd (HDD) | `/home3` | jacob·david 홈 + **러너 작업폴더(`jit/N/_work`)·ccache·공용 러너 본체** |
-| sde (HDD) | `/home4` | oliver 홈·삼바 + **Docker data-root**(이미지·컨테이너 쓰기 영역) |
+| sde (HDD) | `/home4` | oliver 홈·삼바 (2026-11-10 까지 Docker data-root 도 여기) |
+| sdg (HDD) | `/home6` | **Docker data-root** `/home6/docker-data`(2026-11-10 관리자 이전) + 쓰지 않는 `lewis` 홈 |
 
-/home1~6 은 각각 별도 물리 HDD(RAID 없음). 경합 분석은 [docs/disk-contention.md](docs/disk-contention.md).
+/home1~6 은 각각 별도 물리 HDD(RAID 없음). sda `/home1` = sunny·wyatt, sdb `/home2` = 비어 있음, sdf `/home5` = ispark·leo. 경합 분석은 [docs/disk-contention.md](docs/disk-contention.md).
 
 ## 저장소 구성
 

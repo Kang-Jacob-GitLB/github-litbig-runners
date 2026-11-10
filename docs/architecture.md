@@ -55,8 +55,11 @@ docker.sock 공유 때문에 job 이 `docker run` 을 래퍼 없이 절대경로
 
 ## 러너 이미지 (`_container/Dockerfile`)
 
+- Docker data-root 는 sdg `/home6/docker-data`(2026-11-10 이전). data-root 가 바뀌어 비면 `docker build -t litbig/gh-runner:latest _container/`
+  로 다시 만든다(처음부터 약 5분). 그 전까지 슬롯은 「docker/이미지 대기」로 기다리다 이미지가 생기면 저절로 등록한다.
+
 - 바탕 `ghcr.io/actions/actions-runner:latest`(Ubuntu 24.04) + hosted 러너 유사 apt 도구·nodejs·gh·git-lfs.
-- **apt 서버는 국내 미러** `mirror.kakao.com` — 기본값(archive·security.ubuntu.com)은 2026-11-10 응답 없음/초당 80KB 로
+- **apt 서버는 국내 미러** `mirror.kakao.com`(Dockerfile 맨 앞 층 — 처음부터 빌드할 때도 미러로 받는다) — 기본값(archive·security.ubuntu.com)은 2026-11-10 응답 없음/초당 80KB 로
   job 의 `apt-get update` 가 37초~7분 걸렸다(미러 3초). 러너 컨테이너에서 바로 도는 job 의 apt 는 이 설정을 따르고,
   별도 job 컨테이너(`container:`) 안의 apt 는 그 이미지 설정을 따른다(영향 없음).
 - **자주 쓰는 패키지 미리 설치**: `qemu-user-static`(s3000abr Build 가 매번 설치). job 마다 받아 풀고 지우던
