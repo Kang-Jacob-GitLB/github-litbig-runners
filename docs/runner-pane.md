@@ -22,6 +22,8 @@ Claude Code 의 flightdeck 우측 패널 **안**, flightdeck 카드 아래에 Z8
 | `journalctl --user -u 'github-litbig-jit@*' -o json` (처음 `--since -7d`, 이후 `--after-cursor`) | 진행 중 job·시작 시각·직전 결과·GitHub 연결 상태 |
 | `$.fs.read('/proc/diskstats')` (빈 값이면 `cat`) | sdd/sde 사용률·평균 응답 — 1초 전 표본과의 차이로 직접 계산(iolat 와 같은 식) |
 | `tail -n 1 /var/tmp/iolog-jacob/lat-<날짜>.log` | /home3 4KB probe 지연(iolat 만 잼). 첫 틱엔 사용률도 여기서 |
+| `$.fs.list('jit/N/_work')` (실행 중 슬롯만, 찾을 때까지) | 저장소 이름 — `_` 로 시작하지 않는 폴더 |
+| `head -c 65536 jit/N/_diag/Worker_*.log` (실행 중 슬롯만, job 당 1회) | 워크플로 이름·실행 번호(`"k": "workflow"`, `"k": "run_number"`) |
 
 한 틱 비용은 약 70ms(docker ps 43 · systemctl 12 · journal 증분 9 · tail 5). 앞 틱이 안 끝났으면 건너뛴다.
 GitHub online 은 API 대신 journal 의 러너 출력으로 판단한다: `Listening for Jobs`/`Running job` → online,
@@ -34,11 +36,14 @@ job 완료·`Exiting runner`·`대기 시작`·`Connected to GitHub` → 교체 
 ## 카드
 
 - **runners · Z840C**: busy 수, 슬롯 게이지, 슬롯별 행(● running / ○ idle / ✖ down, 경과 시간, ✓/✗ 직전 결과).
-  실행 중 행은 `저장소 job이름`(예: `s3000abr 정적 분석`) — 저장소는 `jit/N/_work/` 아래 `_` 로 시작하지 않는 폴더 이름
-  (러너가 job 시작 때 만든다. 슬롯은 job 마다 비워지므로 그 폴더가 곧 지금 job 의 저장소). job 이름은 journal 의 `Running job:` 그대로.
-  자리가 남으면 뒤에 `· 워크플로 #실행번호`(예: `· Quality Gate #150`) — job 실행 중 러너가 쓰는 `jit/N/_diag/Worker_*.log`
-  앞 64KB 의 job 정보(`"k": "workflow"`, `"k": "run_number"`)에서 한 번 읽어 job 동안 기억한다.
-  길면 job 이름·워크플로 순으로 `…` 처리하고, 오른쪽 진행 시간은 늘 보인다.
+  실행 중 행은 `저장소 · job 이름 · 워크플로 #실행번호` (예: `s3000abr · 정적 분석 · Quality Gate #150`).
+  - 저장소: `jit/N/_work/` 아래 `_` 로 시작하지 않는 폴더(러너가 job 시작 때 만든다. 슬롯은 job 마다 비워지므로 그 폴더가 곧 지금 job 의 저장소).
+  - job 이름: journal 의 `Running job:` 그대로(워크플로 안의 job 이름. `build / build` 는 재사용 워크플로를 부른 job).
+  - 워크플로·번호: job 실행 중 러너가 쓰는 `jit/N/_diag/Worker_*.log` 앞부분의 job 정보에서 한 번 읽어 job 동안 기억.
+  - 색: 저장소·job 이름은 기본 글자색(`text`), 구분 점 ` · ` 과 워크플로는 흐리게(`inactive`).
+  - 폭: 터미널 칸 수(한글 2칸)로 직접 자른다. 우선순위 진행 시간 > 저장소 > job 이름 > 워크플로 — 넘치면 뒤부터 `…`,
+    구분 점이 들어갈 자리가 없으면 점도 뺀다. 오른쪽 진행 시간은 늘 보인다.
+  - job 시작 직후 1~2초는 폴더·로그가 아직 없어 job 이름만 보이다가 붙는다.
 - **host · disk · github**: sdd/sde 10칸 게이지, probe 지연, `N/4 online · 교체 중 · 오류`, job 컨테이너 수, 6시간 넘은 stale 컨테이너.
 - 색은 flightdeck 테마 키(`claude`·`success`·`warning`·`error`·`inactive`·`subtle`·`text`)를 쓴다.
 

@@ -5,7 +5,7 @@
     {
       "name": "runner-pane",
       "source": "./mods/runner-pane",
-      "description": "Z840C JIT 러너 슬롯·GitHub 등록·디스크 부하를 우측 패널에 보여 준다"
+      "description": "Z840C JIT 러너 슬롯·job·online·디스크 부하를 flightdeck 패널 아래에 1초마다 보여 준다(로컬만 읽음)"
     }
   ]
 }

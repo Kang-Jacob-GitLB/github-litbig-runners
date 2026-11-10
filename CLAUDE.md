@@ -75,7 +75,9 @@ python3 /home3/jacob/iolog/ioevents.py 2026-11-10 --from 13:00 --to 14:00   # �
 
 ## runner-pane mod
 
-flightdeck 패널 카드 **아래**에 러너 슬롯·디스크·GitHub 등록 상태를 그린다. 이 저장소에서 연 세션에서만 동작.
+flightdeck 패널 카드 **아래**에 러너 슬롯(`저장소 · job · 워크플로 #번호`·진행 시간)·디스크·online 상태를 그린다.
+이 저장소에서 연 세션에서만 동작. **1초마다 로컬만** 읽는다(systemctl·docker·journal 증분·`/proc/diskstats`·`_work`·`_diag`) —
+GitHub API 는 쓰지 않는다(online 은 journal 의 러너 출력으로 판단).
 - 설치: user scope `runner-pane@litbig-runners`(폴더 마켓플레이스라 편집 후 `/reload-plugins` 만으로 반영).
 - **`~/.claude/settings.json` 의 `enabledPlugins` 에서 runner-pane 이 flightdeck 보다 앞에 있어야** 보인다
   (flightdeck 의 Pane 훅이 next 를 안 불러 runner-pane 이 바깥에 걸려야 함). gist `/download` 후 사라지면 이 순서부터 확인.
