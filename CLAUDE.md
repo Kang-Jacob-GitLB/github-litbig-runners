@@ -29,7 +29,7 @@ litbig-git org 의 GitHub Actions 셀프호스트 러너를 Z840C 서버에서 �
 | 경로 | 내용 | git |
 |---|---|---|
 | `_container/slot.sh` | 슬롯 1개를 도는 루프(등록→job 1건→폐기) | 추적 |
-| `_container/Dockerfile` | 러너 이미지 `litbig/gh-runner:latest`(hosted ubuntu 유사 도구) | 추적 |
+| `_container/Dockerfile` | 러너 이미지 `litbig/gh-runner:latest`(hosted ubuntu 유사 도구, apt 국내 미러, qemu 미리 설치) | 추적 |
 | `_container/wrap/docker` | job 컨테이너에 같은 CPU·메모리 제한·ccache·SDK 마운트를 붙이는 docker 래퍼 | 추적 |
 | `_container/github-litbig-jit@.service` | 슬롯 systemd user unit(원본은 `~/.config/systemd/user/`, 내용 동일) | 추적 |
 | `iolog/` | 디스크 로거 `iolog.sh`·`iolat.py`·분석기 `ioevents.py`·unit 사본 | 추적 |

@@ -35,8 +35,10 @@ bash -n _container/slot.sh.new && mv _container/slot.sh.new _container/slot.sh
 ## 러너 이미지 다시 빌드
 
 ```bash
+docker tag litbig/gh-runner:latest litbig/gh-runner:prev   # 되돌릴 수 있게 먼저
 docker build -t litbig/gh-runner:latest _container/
-# 다음 교체부터 새 이미지 사용. 진행 중 job 에는 영향 없음
+# 다음 교체부터 새 이미지 사용. 진행 중 job 에는 영향 없음. 바로 쓰려면 busy=false 슬롯 재시작
+# 되돌리기: docker tag litbig/gh-runner:prev litbig/gh-runner:latest → 슬롯 재시작
 ```
 
 ## 로거

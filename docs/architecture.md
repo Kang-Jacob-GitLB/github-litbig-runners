@@ -8,6 +8,7 @@
 | 2026-11-06 | s3000abr QG·Build 를 Z840C(`ubuntu-z840c-litbig`)로 이전. Z840B 러너 4대 org 에서 삭제 |
 | 2026-11-10 | 슬롯 시작 때 고아 job 컨테이너·네트워크 정리 추가 (`f950102`) |
 | 2026-11-10 | 러너 본체를 공용본 하드링크로 전환 (`956ce29`) |
+| 2026-11-10 | 러너 이미지 apt 를 국내 미러(`mirror.kakao.com`)로, `qemu-user-static` 미리 설치 |
 
 ## 왜 Docker 1회용인가
 
@@ -51,6 +52,16 @@ uid 1004 러너 빌드가 못 읽는다(2026-11-05 실측).
 
 docker.sock 공유 때문에 job 이 `docker run` 을 래퍼 없이 절대경로로 부르면 제한을 우회할 수 있다
 (B4000 RunContainer.sh 사례: `--cpus=20`·메모리 무제한·privileged·`-j37`).
+
+## 러너 이미지 (`_container/Dockerfile`)
+
+- 바탕 `ghcr.io/actions/actions-runner:latest`(Ubuntu 24.04) + hosted 러너 유사 apt 도구·nodejs·gh·git-lfs.
+- **apt 서버는 국내 미러** `mirror.kakao.com` — 기본값(archive·security.ubuntu.com)은 2026-11-10 응답 없음/초당 80KB 로
+  job 의 `apt-get update` 가 37초~7분 걸렸다(미러 3초). 러너 컨테이너에서 바로 도는 job 의 apt 는 이 설정을 따르고,
+  별도 job 컨테이너(`container:`) 안의 apt 는 그 이미지 설정을 따른다(영향 없음).
+- **자주 쓰는 패키지 미리 설치**: `qemu-user-static`(s3000abr Build 가 매번 설치). job 마다 받아 풀고 지우던
+  sde 쓰기(~150MB)를 없앤다. 추가할 때는 Dockerfile **맨 끝** 층에 넣어 앞 층 캐시를 살린다(빌드 ~11초).
+- 바꾸기 전 이미지는 `litbig/gh-runner:prev` 로 태그해 둔다. 되돌리기: `docker tag litbig/gh-runner:prev litbig/gh-runner:latest` 후 슬롯 재시작.
 
 ## 러너 본체 공유 (하드링크)
 
