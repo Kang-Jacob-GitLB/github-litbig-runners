@@ -3,9 +3,9 @@ import type { EngineInterface, Register } from 'claude-code'
 
 import type { Slot, Snapshot } from '../types'
 
-// Z840C JIT 러너 패널 — 이 저장소(github-litbig-runners)에서만 project scope 로 켠다.
+// Z840C JIT 러너 패널 — user scope 로 설치하되(flightdeck 보다 바깥 훅이 되려고) 이 저장소에서 연 세션에서만 수집·표시한다.
 // 자기 pane(탭)을 따로 열지 않고 flightdeck pane 안, 그 카드들 아래에 이어 그린다(같은 카드 디자인·테마 색).
-// 1초마다 로컬 명령(systemctl·docker·journalctl·lat 로그)과 /proc/diskstats 만 읽는다. GitHub API 는 부르지 않는다 —
+// 1초마다 로컬만 읽는다(systemctl·docker·journalctl·lat 로그·/proc/diskstats, 실행 중 슬롯의 _work·_diag). GitHub API 는 부르지 않는다 —
 // 러너가 GitHub 에 붙어 있는지는 journal 의 러너 출력(Listening for Jobs·Running job)으로 판단한다.
 // journal 은 처음 한 번만 7일을 읽고(주말 내내 대기한 러너의 Listening 줄까지 잡으려고) 이후엔 커서 뒤 새 줄만 읽는다. 모두 읽기 전용이다.
 

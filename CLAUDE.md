@@ -87,6 +87,9 @@ GitHub API 는 쓰지 않는다(online 은 journal 의 러너 출력으로 판�
 ## 작업 규칙
 
 - push·원격 생성·워크플로 재실행·GitHub API 쓰기는 **사용자 확인 후**.
+- **push 전 문서 점검**: push 할 커밋들(`git log origin/main..HEAD`, `git diff origin/main --stat`)의 동작·구조·명령·
+  수치 변경이 `CLAUDE.md`·`docs/*.md`·`plugin.json`/`marketplace.json` 설명에 반영됐는지 확인한다. 낡은 서술을
+  grep 으로 찾고(예: 바뀐 주기·옛 명령·없앤 기능 이름), 빠졌으면 고쳐 같은 push 에 포함한다. 점검 결과를 한 줄로 보고한다.
 - litbig-git 저장소 PR: 본문 첫 줄 `Ticket number : WDSW2D2510-92`(러너/CI 작업), 제목엔 티켓 키 없음. 머지는 항상 squash.
 - 다른 사용자(oliver·david·sunny)의 프로세스·컨테이너는 건드리지 않는다. 보고만 한다.
 - 디스크 부하 질문에는 추정이 아니라 측정으로 답한다(iostat·lat 로그·journal job 구간 대조). 다른 사용자
