@@ -5,7 +5,7 @@
     {
       "name": "runner-pane",
       "source": "./mods/runner-pane",
-      "description": "Z840C JIT 러너 슬롯·job·online 과 디스크 부하(CI·사람 구분)를 flightdeck 패널 아래에 1초마다 보여 준다(로컬만 읽음)"
+      "description": "Z840C JIT 러너 슬롯·job·online 과 디스크 7개 부하(ci·user·system·unknown 색 구분)를 flightdeck 패널 아래에 1초마다 보여 준다(로컬만 읽음)"
     }
   ]
 }
