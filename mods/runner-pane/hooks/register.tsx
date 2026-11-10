@@ -556,7 +556,7 @@ async function cards($: EngineInterface, e: RenderEvent, w: number) {
             {parts.map((w, i) => (
               <Text>
                 {i > 0 && <Text color={C.dim}>{' · '}</Text>}
-                <Text color={w.pts > 0 ? w.color : C.faint}>{`${w.label} ${String(w.pts).padStart(3)}`}</Text>
+                <Text color={w.pts > 0 ? w.color : C.faint}>{`${w.label} ${String(w.pts).padStart(3)}%`}</Text>
               </Text>
             ))}
           </Text>
