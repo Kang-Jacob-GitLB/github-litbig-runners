@@ -78,9 +78,10 @@ test('flightdeck pane 아래에 runner 카드가 붙고, flightdeck 원본은 �
   // 슬롯: 1 진행 중(5m), 2 성공 후 대기, 3 실패 후 대기, 4 failed(컨테이너 없음)
   expect((await ui.find({ type: 'Text', text: /^build \/ build$/ }))?.text).toBe('build / build')
   // 진행 중 job 앞에 저장소 이름
-  expect((await ui.find({ type: 'Text', text: /^s3000abr $/ }))?.props.color).toBe('suggestion')
+  expect((await ui.find({ type: 'Text', text: /^s3000abr$/ }))?.props.color).toBe('text')
   // 그 뒤에 워크플로 이름 #실행 번호(48칸 패널이라 끝이 … 으로 잘린다)
-  expect((await ui.find({ type: 'Text', text: /^ · Build #1…$/ }))?.props.color).toBe('inactive')
+  expect((await ui.find({ type: 'Text', text: /^Build/ }))?.props.color).toBe('inactive')
+  expect((await ui.findAll({ type: 'Text', text: /^ · $/ })).length).toBe(2)
   expect((await ui.find({ type: 'Text', text: /^5m00s$/ }))?.text).toBe('5m00s')
   expect((await ui.find({ type: 'Text', text: /failed · no ctr/ }))?.text).toBe('failed · no ctr')
   expect((await ui.find({ type: 'Text', text: /^✗$/ }))?.props.color).toBe('error')
@@ -187,7 +188,7 @@ test('job 이름이 길면 … 으로 줄이고 진행 시간은 늘 보인다',
   const name = await ui.find({ type: 'Text', text: /^buildapp.*…$/ })
   expect(name?.text.endsWith('…')).toBe(true)
   // 번호 4 + 저장소 + job 이름 + 여백 1 + 진행 시간 이 카드 안쪽(48-4)을 넘지 않는다
-  const repo = (await ui.find({ type: 'Text', text: /^EYEL-B4000AMR $/ }))?.text ?? ''
+  const repo = ((await ui.find({ type: 'Text', text: /^EYEL-B4000AMR$/ }))?.text ?? '') + ' · '
   const w = (t: string) => [...t].reduce((n, ch) => n + (/[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uff00-\uff60]/.test(ch) ? 2 : 1), 0)
   expect(4 + w(repo) + w(name?.text ?? '') + 1 + 5 <= 44).toBe(true)
   await ui.unmount()

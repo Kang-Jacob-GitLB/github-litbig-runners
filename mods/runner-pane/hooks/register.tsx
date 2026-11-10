@@ -340,12 +340,15 @@ async function cards($: EngineInterface, e: RenderEvent, w: number) {
     // 진행 시간이 늘 보이도록 가운데 글자를 칸 수로 직접 자른다
     // 카드 안쪽 폭 = w - 테두리 2 - 좌우 여백 2, 거기서 슬롯 번호 4칸·오른쪽 여백 1칸·진행 시간을 뺀다
     const room = w - 4 - 4 - (right ? textW(right) + 1 : 0)
-    const repo = ok && x.job && x.repo ? `${x.repo} ` : ''
+    // 「저장소 · job 이름 · 워크플로 #번호」 — 이름은 같은 글자색, 구분 점은 흐리게
+    const repo = ok && x.job && x.repo ? x.repo : ''
     const repoShown = fit(repo, room)
-    const labelShown = fit(label, room - textW(repoShown))
+    const sep1 = repoShown && room - textW(repoShown) > 3 ? ' · ' : ''
+    const labelShown = fit(label, room - textW(repoShown) - textW(sep1))
     // 워크플로는 자리가 남을 때만 붙인다(진행 시간·job 이름이 먼저)
-    const wf = ok && x.job && x.workflow ? ` · ${x.workflow}` : ''
-    const wfShown = fit(wf, room - textW(repoShown) - textW(labelShown))
+    const wfRoom = room - textW(repoShown) - textW(sep1) - textW(labelShown)
+    const sep2 = ok && x.job && x.workflow && wfRoom > 4 ? ' · ' : ''
+    const wfShown = sep2 ? fit(x.workflow ?? '', wfRoom - 3) : ''
     return (
       <Box>
         <Box width={4} flexShrink={0}>
@@ -355,8 +358,10 @@ async function cards($: EngineInterface, e: RenderEvent, w: number) {
         </Box>
         <Box flexGrow={1}>
           <Text wrap="truncate">
-            {repoShown && <Text color={C.agent}>{repoShown}</Text>}
+            {repoShown && <Text color={C.text}>{repoShown}</Text>}
+            {sep1 && <Text color={C.dim}>{sep1}</Text>}
             {labelShown && <Text color={x.job ? C.text : C.dim}>{labelShown}</Text>}
+            {sep2 && <Text color={C.dim}>{sep2}</Text>}
             {wfShown && <Text color={C.dim}>{wfShown}</Text>}
           </Text>
         </Box>
