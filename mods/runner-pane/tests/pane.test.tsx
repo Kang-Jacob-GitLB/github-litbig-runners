@@ -19,9 +19,11 @@ const OUT: Record<string, string> = {
     jl(2, NOW - 400_000, '2026-11-10 02:33:20Z: Job 정적 분석 completed with result: Succeeded'),
     jl(3, NOW - 500_000, '2026-11-10 02:31:40Z: Running job: 동적 분석'),
     jl(3, NOW - 450_000, '2026-11-10 02:32:30Z: Job 동적 분석 completed with result: Failed'),
+    // job 이 끝난 뒤 새 러너가 다시 GitHub 에 붙었다 → online
+    jl(2, NOW - 380_000, '2026-11-10 02:33:40Z: Listening for Jobs'),
+    jl(3, NOW - 430_000, '2026-11-10 02:32:50Z: Listening for Jobs'),
   ].join('\n'),
   tail: 'E 11:39:57 sdd=100%/19ms/q5.6/f10 sde=34%/8ms/q0.4/f0 probe_sdd=522ms\n',
-  gh: 'ubuntu-z840c-litbig-1-a online true\nubuntu-z840c-litbig-2-b online false\nubuntu-z840c-litbig-3-c online false\n',
 }
 
 const FD = {
@@ -69,7 +71,8 @@ test('flightdeck pane 아래에 runner 카드가 붙고, flightdeck 원본은 �
   // 디스크·GitHub·고아 컨테이너
   expect((await ui.find({ type: 'Text', text: /^100%$/ }))?.text).toBe('100%')
   expect((await ui.find({ type: 'Text', text: /^\/home3 4KB read 522ms$/ }))?.props.color).toBe('error')
-  expect((await ui.find({ type: 'Text', text: /^3\/3 online$/ }))?.props.color).toBe('success')
+  // online 은 GitHub API 없이 journal 로 판단 — 1(실행 중)·2·3(Listening), 4 는 유닛 failed
+  expect((await ui.find({ type: 'Text', text: /^3\/4 online$/ }))?.props.color).toBe('error')
   expect((await ui.find({ type: 'Text', text: /1 stale/ }))?.text).toContain('1 stale')
   expect((await ui.find({ type: 'Text', text: /s3000abrqgtools/ }))?.text).toContain('s3000abrqgtools80708e0_056ef7')
   await ui.unmount()
@@ -79,5 +82,42 @@ test('자기 pane 은 그리지 않는다 — flightdeck 이 아닌 pane 은 엔
   await start($, on)
   const ui = await $.ui.mount({ ...FD, requestId: 'runners', props: { ...FD.props, title: 'Z840C runners' } })
   expect(await ui.find({ type: 'Text', text: /runners · Z840C/ })).toBeUndefined()
+  await ui.unmount()
+})
+
+test('job 이 끝나고 새 러너가 아직 GitHub 에 안 붙었으면 교체 중으로 센다 — GitHub API 는 부르지 않는다', async ($, on) => {
+  const argv0: string[] = []
+  on('ui.panes', () => ({ value: [] }))
+  on('session.root', () => ({ value: '/home3/jacob/github-litbig-runners' }))
+  on('clock.now', () => ({ value: NOW }))
+  on('clock.every', () => ({ value: undefined }))
+  on('process.run', (_, e) => {
+    argv0.push(e.argv[0] ?? '')
+    const out: Record<string, string> = {
+      ...OUT,
+      systemctl: 'active\nactive\nactive\nactive\n',
+      docker: 'gh-runner-1\tUp 3 minutes\ngh-runner-2\tUp 1 minute\ngh-runner-3\tUp 1 minute\ngh-runner-4\tUp 1 minute',
+      journalctl: [
+        jl(1, NOW - 300_000, 'Listening for Jobs'),
+        jl(2, NOW - 200_000, 'Running job: build'),
+        jl(2, NOW - 20_000, 'Job build completed with result: Succeeded'),
+        jl(2, NOW - 15_000, '[slot 2] ubuntu-z840c-litbig-2-x 대기 시작'),
+        jl(3, NOW - 100_000, 'Listening for Jobs'),
+        jl(4, NOW - 100_000, '[slot 4] JIT 발급 실패'),
+      ].join('\n'),
+    }
+    return { value: { exitCode: 0, stdout: out[e.argv[0] ?? ''] ?? '', stderr: '' } }
+  })
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('ui.render', ($, e) => {
+    const { Text } = $.ui.resolve(e)
+    return <Text>FLIGHTDECK-ORIGINAL</Text>
+  })
+  await $.session.start({ cwd: '/home3/jacob/github-litbig-runners', surface: 'terminal', isInteractive: true })
+  const ui = await $.ui.mount(FD)
+  expect((await ui.find({ type: 'Text', text: /^2\/4 online$/ }))?.text).toBe('2/4 online')
+  expect((await ui.find({ type: 'Text', text: /1 교체 중/ }))?.text).toContain('1 교체 중')
+  expect((await ui.find({ type: 'Text', text: /^ · 1 오류$/ }))?.props.color).toBe('error')
+  expect(argv0.includes('gh')).toBe(false)
   await ui.unmount()
 })

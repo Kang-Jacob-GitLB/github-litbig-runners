@@ -12,18 +12,15 @@ export type Slot = {
   // 마지막으로 끝난 job 과 결과
   lastJob: string | null
   lastResult: string | null
+  // GitHub 연결 상태 — journal 의 러너 출력으로 판단(online: 대기·실행 중, starting: 교체 중, error, offline: 기록 없음)
+  link: 'online' | 'starting' | 'error' | 'offline'
 }
-
-// GitHub 쪽 등록 상태(60초마다)
-export type Remote = { name: string; status: string; busy: boolean }
 
 export type Snapshot = {
   at: number
   slots: Slot[]
   // 러너 컨테이너가 띄운 job 컨테이너(형제). 오래 남으면 고아다
   jobCtrs: { name: string; status: string }[]
-  remote: Remote[] | null
-  remoteAt: number | null
   // lat 로그 마지막 줄 — 몇 초 전 것인지와 디스크별 사용률(%)·평균 응답(ms), /home3 4KB 읽기(ms)
   disk: {
     age: number

@@ -1,12 +1,13 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { Remote, Slot, Snapshot } from '../types'
+import type { Slot, Snapshot } from '../types'
 
 // Z840C JIT 러너 패널 — 이 저장소(github-litbig-runners)에서만 project scope 로 켠다.
 // 자기 pane(탭)을 따로 열지 않고 flightdeck pane 안, 그 카드들 아래에 이어 그린다(같은 카드 디자인·테마 색).
-// 10초마다 로컬 명령(systemctl·docker·journalctl·lat 로그)만 읽고, GitHub API 는 60초마다 한 번.
-// 모두 읽기 전용이다 — 러너·컨테이너를 건드리는 명령은 없다.
+// 1초마다 로컬 명령(systemctl·docker·journalctl·lat 로그)만 읽는다. GitHub API 는 부르지 않는다 —
+// 러너가 GitHub 에 붙어 있는지는 journal 의 러너 출력(Listening for Jobs·Running job)으로 판단한다.
+// journal 은 처음 한 번만 7일을 읽고(주말 내내 대기한 러너의 Listening 줄까지 잡으려고) 이후엔 커서 뒤 새 줄만 읽는다. 모두 읽기 전용이다.
 
 // 0.1.0 이 따로 열던 pane id — 이제는 열지 않고, 남아 있으면 닫는다
 const OLD_PANE = 'runners'
@@ -16,11 +17,8 @@ const FLIGHTDECK_PANE = 'flightdeck'
 const REPO = '/home3/jacob/github-litbig-runners'
 let here = false
 const SLOTS = [1, 2, 3, 4]
-const ORG = 'litbig-git'
-const PREFIX = 'ubuntu-z840c-litbig-'
 const LAT_DIR = '/var/tmp/iolog-jacob'
-const TICK_MS = 10_000
-const REMOTE_EVERY = 6 // TICK 6번 = 60초
+const TICK_MS = 1_000
 const ORPHAN_MS = 6 * 3600_000 // job 컨테이너가 6시간 넘게 떠 있으면 고아로 본다
 
 // flightdeck 의 theme 팔레트와 같은 테마 키 — 테마(라이트·다크·색약)를 따라간다
@@ -35,10 +33,15 @@ const C = {
   text: 'text',
 } as const
 
-const snap = atom({ plugin: 'runner-pane', key: 'snap' } as const, null, { shape: 'snap-2' })
+const snap = atom({ plugin: 'runner-pane', key: 'snap' } as const, null, { shape: 'snap-3' })
 
-let ticks = 0
-let lastRemote: { list: Remote[] | null; at: number | null } = { list: null, at: null }
+type JobState = Pick<Slot, 'job' | 'since' | 'lastJob' | 'lastResult' | 'link'>
+// journal 을 이어 읽기 위한 상태 — 모듈 변수라 reload 하면 처음(7일)부터 다시 읽는다
+let cursor: string | null = null
+let jobState = new Map<number, JobState>()
+// 앞 갱신이 아직 안 끝났으면(부하로 명령이 느릴 때) 이번 틱은 건너뛴다
+let inFlight = false
+const freshState = () => new Map(SLOTS.map(n => [n, { job: null, since: null, lastJob: null, lastResult: null, link: 'offline' } as JobState]))
 
 // anyExit: is-active 처럼 상태를 종료 코드로도 알리는 명령은 0 이 아니어도 출력을 쓴다
 const run = async ($: EngineInterface, argv: string[], timeoutMs = 15_000, anyExit = false) => {
@@ -50,22 +53,26 @@ const run = async ($: EngineInterface, argv: string[], timeoutMs = 15_000, anyEx
   }
 }
 
-// journal 의 slot.sh 줄에서 슬롯마다 마지막 Running job / completed 를 찾는다.
-function parseJournal(text: string) {
-  const out = new Map<number, Pick<Slot, 'job' | 'since' | 'lastJob' | 'lastResult'>>()
-  for (const n of SLOTS) out.set(n, { job: null, since: null, lastJob: null, lastResult: null })
+// journal 의 slot.sh 줄로 슬롯 상태를 갱신한다 — job 시작·종료, 그리고 GitHub 연결 상태(link).
+//   online      : Listening for Jobs / Running job — 러너가 GitHub 에 붙어 job 을 기다리거나 실행 중
+//   starting    : job 끝난 뒤 러너 종료·슬롯 초기화·새 JIT 등록·GitHub 연결 중(교체 9초 안팎)
+//   error       : JIT 발급 실패·러너 본체 준비 실패·비정상 조기 종료·docker 대기
+// 마지막 커서를 돌려준다(없으면 null).
+function applyJournal(text: string, state: Map<number, JobState>) {
+  let last: string | null = null
   for (const line of text.split('\n')) {
     if (!line.trim()) continue
-    let rec: { MESSAGE?: unknown; _SYSTEMD_USER_UNIT?: unknown; __REALTIME_TIMESTAMP?: unknown }
+    let rec: { MESSAGE?: unknown; _SYSTEMD_USER_UNIT?: unknown; __REALTIME_TIMESTAMP?: unknown; __CURSOR?: unknown }
     try {
       rec = JSON.parse(line)
     } catch {
       continue
     }
+    if (typeof rec.__CURSOR === 'string') last = rec.__CURSOR
     const m = /github-litbig-jit@(\d+)\.service/.exec(String(rec._SYSTEMD_USER_UNIT ?? ''))
     const msg = typeof rec.MESSAGE === 'string' ? rec.MESSAGE : ''
     if (!m || !msg) continue
-    const s = out.get(Number(m[1]))
+    const s = state.get(Number(m[1]))
     if (!s) continue
     const ts = Math.floor(Number(rec.__REALTIME_TIMESTAMP) / 1000)
     const started = /Running job: (.*)$/.exec(msg)
@@ -73,14 +80,27 @@ function parseJournal(text: string) {
     if (started) {
       s.job = started[1] ?? null
       s.since = ts
+      s.link = 'online'
     } else if (done) {
       s.job = null
       s.since = null
       s.lastJob = done[1] ?? null
       s.lastResult = done[2] ?? null
+      s.link = 'starting'
+    } else if (/Listening for Jobs/.test(msg)) {
+      s.link = 'online'
+    } else if (/JIT 발급 실패|러너 본체 준비 실패|러너 압축 해제 실패|비정상 조기 종료|docker\/이미지 대기/.test(msg)) {
+      s.link = 'error'
+    } else if (/Exiting runner|종료\(rc=|대기 시작|Connected to GitHub|중지 요청/.test(msg)) {
+      // 진행 중 job 이 있는데 러너가 끝났으면(취소·강제 종료) job 도 끝난 것으로 본다
+      if (/Exiting runner|종료\(rc=|중지 요청/.test(msg)) {
+        s.job = null
+        s.since = null
+      }
+      s.link = 'starting'
     }
   }
-  return out
+  return last
 }
 
 // "Up 25 hours" 같은 docker 상태 문자열 → 대략의 ms
@@ -112,13 +132,16 @@ function parseLat(line: string, at: number): Snapshot['disk'] {
 }
 
 async function refresh($: EngineInterface) {
+  if (inFlight) return
+  inFlight = true
   const at = await $.clock.now()
   try {
     const [units, ps, journal, lat] = await Promise.all([
       run($, ['systemctl', '--user', 'is-active', ...SLOTS.map(n => `github-litbig-jit@${n}`)], 15_000, true),
       run($, ['docker', 'ps', '--format', '{{.Names}}\t{{.Status}}']),
-      run($, ['journalctl', '--user', '-u', 'github-litbig-jit@*', '--since', '-24h', '-o', 'json',
-        '--output-fields=MESSAGE,_SYSTEMD_USER_UNIT', '--no-pager']),
+      run($, ['journalctl', '--user', '-u', 'github-litbig-jit@*', '-o', 'json',
+        '--output-fields=MESSAGE,_SYSTEMD_USER_UNIT', '--no-pager',
+        ...(cursor ? [`--after-cursor=${cursor}`] : ['--since', '-7d'])]),
       run($, ['tail', '-n', '1', `${LAT_DIR}/lat-${new Date(at).toLocaleDateString('sv-SE')}.log`]),
     ])
     const unitLines = (units ?? '').trim().split('\n')
@@ -126,42 +149,33 @@ async function refresh($: EngineInterface) {
       const [name = '', status = ''] = l.split('\t')
       return { name, status }
     })
-    const jobs = parseJournal(journal ?? '')
+    if (journal === null) {
+      // 커서가 낡았으면(journal 회전) 다음 틱에 7일부터 다시 읽는다
+      cursor = null
+    } else {
+      if (!cursor) jobState = freshState()
+      cursor = applyJournal(journal, jobState) ?? cursor
+    }
     const slots: Slot[] = SLOTS.map((n, i) => ({
       n,
       unit: unitLines[i] || 'unknown',
       container: ctrs.some(c => c.name === `gh-runner-${n}`),
-      ...(jobs.get(n) ?? { job: null, since: null, lastJob: null, lastResult: null }),
+      ...(jobState.get(n) ?? { job: null, since: null, lastJob: null, lastResult: null, link: 'offline' as const }),
     }))
     // job 컨테이너 = Actions 가 만드는 <32hex>_<image>_<6hex> 이름
     const jobCtrs = ctrs.filter(c => /^[0-9a-f]{32}_/.test(c.name))
-
-    if (ticks % REMOTE_EVERY === 0) {
-      const out = await run($, ['gh', 'api', `orgs/${ORG}/actions/runners`, '-q',
-        `.runners[]|select(.name|startswith("${PREFIX}"))|"\\(.name) \\(.status) \\(.busy)"`], 20_000)
-      if (out !== null) {
-        lastRemote = {
-          at,
-          list: out.trim().split('\n').filter(Boolean).map(l => {
-            const [name = '', status = '', busy = ''] = l.split(' ')
-            return { name, status, busy: busy === 'true' }
-          }),
-        }
-      }
-    }
-    ticks++
 
     await update($, snap, () => ({
       at,
       slots,
       jobCtrs,
-      remote: lastRemote.list,
-      remoteAt: lastRemote.at,
       disk: parseLat((lat ?? '').trim(), at),
       error: null,
     }))
   } catch (err) {
     await update($, snap, s => (s ? { ...s, at, error: String(err) } : null))
+  } finally {
+    inFlight = false
   }
 }
 
@@ -186,7 +200,7 @@ export const register: Register = on => {
     if (!here) return next(e)
     // 탭을 따로 두지 않는다 — 예전 버전이 연 단독 pane(runners)이 남아 있으면 닫는다
     if ((await $.ui.panes()).some(p => p.id === OLD_PANE)) await $.ui.close({ id: OLD_PANE })
-    ticks = 0
+    cursor = null
     void refresh($)
     $.clock.every(TICK_MS, () => void refresh($))
     return next(e)
@@ -298,7 +312,11 @@ async function cards($: EngineInterface, e: RenderEvent, w: number) {
       </Box>
     )
   }
-  const online = s.remote?.filter(r => r.status === 'online').length ?? 0
+  // 러너 프로세스가 GitHub 에 붙어 있는 슬롯 — 유닛·컨테이너가 살아 있고 journal 상 online
+  const isOnline = (x: Slot) => x.unit === 'active' && x.container && x.link === 'online'
+  const online = s.slots.filter(isOnline).length
+  const starting = s.slots.filter(x => x.unit === 'active' && x.link === 'starting').length
+  const errored = s.slots.filter(x => x.link === 'error').length
   const probe = !quiet && s.disk ? s.disk.probe : null
   const hostCard = (
     <Box flexDirection="column" borderStyle="round" borderColor={orphans.length ? C.amber : C.faint} paddingX={1} marginTop={1} width={w}>
@@ -320,17 +338,11 @@ async function cards($: EngineInterface, e: RenderEvent, w: number) {
       )}
       <Text wrap="truncate">
         <Text color={C.dim}>github </Text>
-        {s.remote === null ? (
-          <Text color={C.faint}>—</Text>
-        ) : (
-          <Text>
-            <Text color={online === s.remote.length ? C.ok : C.warn}>
-              {online}/{s.remote.length} online
-            </Text>
-            <Text color={C.dim}> · {s.remote.filter(r => r.busy).length} busy</Text>
-            <Text color={C.faint}> · {s.remoteAt ? dur(now - s.remoteAt) : '-'} ago</Text>
-          </Text>
-        )}
+        <Text color={online === s.slots.length ? C.ok : C.warn}>
+          {online}/{s.slots.length} online
+        </Text>
+        {starting > 0 && <Text color={C.dim}> · {starting} 교체 중</Text>}
+        {errored > 0 && <Text color={C.warn}> · {errored} 오류</Text>}
       </Text>
       <Text wrap="truncate">
         <Text color={C.dim}>jobs </Text>

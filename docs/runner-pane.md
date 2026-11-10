@@ -13,22 +13,26 @@ Claude Code 의 flightdeck 우측 패널 **안**, flightdeck 카드 아래에 Z8
 | `mods/runner-pane/types/index.d.ts` | `Slot`·`Snapshot` 타입, `PluginState['runner-pane'].snap` |
 | `mods/runner-pane/tests/pane.test.tsx` | 가짜 명령 출력으로 카드 내용·색 검사 |
 
-## 수집 (10초마다, `$.process.run`)
+## 수집 (1초마다, `$.process.run`, GitHub API 안 씀)
 
 | 명령 | 얻는 것 |
 |---|---|
 | `systemctl --user is-active github-litbig-jit@1..4` | 슬롯 유닛 상태 |
 | `docker ps --format` | `gh-runner-N` 생존, job 컨테이너(`<32hex>_…`)·가동 시간 |
-| `journalctl --user -u 'github-litbig-jit@*' --since -24h -o json` | 진행 중 job·시작 시각·직전 결과 |
+| `journalctl --user -u 'github-litbig-jit@*' -o json` (처음 `--since -7d`, 이후 `--after-cursor`) | 진행 중 job·시작 시각·직전 결과·GitHub 연결 상태 |
 | `tail -n 1 /var/tmp/iolog-jacob/lat-<날짜>.log` | sdd/sde util·await, /home3 probe |
-| `gh api orgs/litbig-git/actions/runners` (6틱=60초마다) | GitHub online/busy |
+
+한 틱 비용은 약 70ms(docker ps 43 · systemctl 12 · journal 증분 9 · tail 5). 앞 틱이 안 끝났으면 건너뛴다.
+GitHub online 은 API 대신 journal 의 러너 출력으로 판단한다: `Listening for Jobs`/`Running job` → online,
+job 완료·`Exiting runner`·`대기 시작`·`Connected to GitHub` → 교체 중, `JIT 발급 실패` 등 → 오류.
+(러너 프로세스는 살았는데 GitHub 연결만 끊긴 경우나 org 에서 등록이 지워진 경우는 잡지 못한다.)
 
 디스크 값은 iolat 가 부하 순간에만 줄을 남기므로 오래된 값일 수 있고, 카드에 age 를 함께 표시한다.
 
 ## 카드
 
 - **runners · Z840C**: busy 수, 슬롯 게이지, 슬롯별 행(● running / ○ idle / ✖ down, 경과 시간, ✓/✗ 직전 결과).
-- **host · disk · github**: sdd/sde 10칸 게이지, probe 지연, GitHub online/busy, job 컨테이너 수, 6시간 넘은 stale 컨테이너.
+- **host · disk · github**: sdd/sde 10칸 게이지, probe 지연, `N/4 online · 교체 중 · 오류`, job 컨테이너 수, 6시간 넘은 stale 컨테이너.
 - 색은 flightdeck 테마 키(`claude`·`success`·`warning`·`error`·`inactive`·`subtle`·`text`)를 쓴다.
 
 ## 훅 순서 (중요)
@@ -46,7 +50,7 @@ flightdeck 의 `ui.render`(Pane, requestId `flightdeck`) 훅은 `next` 를 부�
 
 ```bash
 claude plugin validate mods/runner-pane   # author·icon 경고 2개는 무시 가능
-claude plugin test mods/runner-pane       # 2 tests
+claude plugin test mods/runner-pane       # 3 tests
 # 편집 후 Claude Code 에서 /reload-plugins — 폴더 마켓플레이스라 재설치 불필요
 ```
 
