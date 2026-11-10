@@ -22,6 +22,7 @@ Claude Code 의 flightdeck 우측 패널 **안**, flightdeck 카드 아래에 Z8
 | `journalctl --user -u 'github-litbig-jit@*' -o json` (처음 `--since -7d`, 이후 `--after-cursor`) | 진행 중 job·시작 시각·직전 결과·GitHub 연결 상태 |
 | `$.fs.read('/proc/diskstats')` (빈 값이면 `cat`) | sdd/sde 사용률·평균 응답 — 1초 전 표본과의 차이로 직접 계산(iolat 와 같은 식) |
 | `tail -n 1 /var/tmp/iolog-jacob/lat-<날짜>.log` | /home3 4KB probe 지연(iolat 만 잼). 첫 틱엔 사용률도 여기서 |
+| `sh -c 'grep -H Total /sys/fs/cgroup/blkio/…/blkio.throttle.io_serviced'` (root·user.slice·system.slice·gh-runners/*·docker/*) | 그룹별 IO 횟수 — 1초 차이로 디스크 사용률을 CI·사람·시스템·불명으로 나눔(약 6ms) |
 | `$.fs.list('jit/N/_work')` (실행 중 슬롯만, 찾을 때까지) | 저장소 이름 — `_` 로 시작하지 않는 폴더 |
 | `head -c 65536 jit/N/_diag/Worker_*.log` (실행 중 슬롯만, job 당 1회) | 워크플로 이름·실행 번호(`"k": "workflow"`, `"k": "run_number"`) |
 
@@ -44,7 +45,16 @@ job 완료·`Exiting runner`·`대기 시작`·`Connected to GitHub` → 교체 
   - 폭: 터미널 칸 수(한글 2칸)로 직접 자른다. 우선순위 진행 시간 > 저장소 > job 이름 > 워크플로 — 넘치면 뒤부터 `…`,
     구분 점이 들어갈 자리가 없으면 점도 뺀다. 오른쪽 진행 시간은 늘 보인다.
   - job 시작 직후 1~2초는 폴더·로그가 아직 없어 job 이름만 보이다가 붙는다.
-- **host · disk · github**: sdd/sde 10칸 게이지, probe 지연, `N/4 online · 교체 중 · 오류`, job 컨테이너 수, 6시간 넘은 stale 컨테이너.
+- runners 카드에는 러너에 관한 것만: `slots ▮▮▯▯ 2/4 · 4/4 online · 교체 중 · 오류 · down` 한 줄, 슬롯 행, `jobs N ctr · stale`,
+  6시간 넘은 고아 job 컨테이너 목록, 수집 오류. 수집이 3초 넘게 밀리면 헤더에 `Ns ago`.
+- **disk · Z840C** 카드에는 디스크만: sdd/sde 10칸 막대와 사용률·평균 응답, 그 아래 `CI 18 · 사람 6 · 불명 36`, probe 지연.
+  - 막대의 켜진 칸을 1초 동안의 그룹별 IO 횟수 비율로 나눠 색칠한다(최대 나머지 방식).
+    CI(`claude`) = 러너 컨테이너(`gh-runners/*`) + job 컨테이너(`docker/*` 중 이름이 `<32hex>_…`/`gh-runner-N`),
+    사람(`suggestion`) = `user.slice` + 그 밖의 Docker 컨테이너, 시스템(`warning`) = `system.slice`,
+    불명(`subtle`) = root 자신(커널 writeback).
+  - 한계: cgroup v1 은 페이지 캐시를 내리는 쓰기(writeback)의 주인을 모른다 — CI 빌드의 sdd 쓰기 대부분이 「불명」으로 나온다.
+    읽기·fsync·직접 쓰기는 주인이 정확하다. 「불명」을 CI 로 추정해 칠하지 않는다(사람 빌드 쓰기도 섞인다).
+    IO 횟수 비율이라 큰 순차 IO 와 작은 랜덤 IO 를 같게 센다(근사). 사람별로는 못 나눈다(user.slice 하위 없음).
 - 색은 flightdeck 테마 키(`claude`·`success`·`warning`·`error`·`inactive`·`subtle`·`text`)를 쓴다.
 
 ## 훅 순서 (중요)
@@ -62,7 +72,7 @@ flightdeck 의 `ui.render`(Pane, requestId `flightdeck`) 훅은 `next` 를 부�
 
 ```bash
 claude plugin validate mods/runner-pane   # author·icon 경고 2개는 무시 가능
-claude plugin test mods/runner-pane       # 5 tests
+claude plugin test mods/runner-pane       # 6 tests
 # 편집 후 Claude Code 에서 /reload-plugins — 폴더 마켓플레이스라 재설치 불필요
 ```
 

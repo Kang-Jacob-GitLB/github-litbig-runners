@@ -33,7 +33,7 @@ const C = {
   text: 'text',
 } as const
 
-const snap = atom({ plugin: 'runner-pane', key: 'snap' } as const, null, { shape: 'snap-4' })
+const snap = atom({ plugin: 'runner-pane', key: 'snap' } as const, null, { shape: 'snap-5' })
 
 type JobState = Pick<Slot, 'job' | 'since' | 'lastJob' | 'lastResult' | 'link'>
 // journal 을 이어 읽기 위한 상태 — 모듈 변수라 reload 하면 처음(7일)부터 다시 읽는다
@@ -146,6 +146,55 @@ function liveDisk(text: string, at: number): Snapshot['live'] {
   return out.sdd || out.sde ? out : null
 }
 
+// 디스크 IO 를 누가 냈나 — cgroup v1 blkio 카운터(장치별 IO 횟수 Total)의 1초 차이로 나눈다. root 권한 불필요.
+//   ci      : 러너 컨테이너(gh-runners/*) + job 컨테이너(docker/* 중 이름이 <32hex>_… 또는 gh-runner-N)
+//   people  : 사람 세션(user.slice) + 그 밖의 Docker 컨테이너(개발 컨테이너·서비스)
+//   system  : system.slice(updatedb 등)
+//   unknown : root 자신 — 페이지 캐시를 디스크로 내리는 커널 쓰기(writeback)는 cgroup v1 이 주인을 모른다
+// 커널 메모리 값이라 디스크를 건드리지 않는다. 첫 틱(직전 표본 없음)엔 null.
+const CG = '/sys/fs/cgroup/blkio'
+type Share = { ci: number; people: number; system: number; unknown: number }
+let prevIo: Map<string, number> | null = null
+function ioShare(text: string, ctrs: { id: string; name: string }[], stats: string): Snapshot['share'] {
+  // 장치 번호(maj:min) → 이름
+  const devs = new Map<string, string>()
+  for (const line of stats.split('\n')) {
+    const f = line.trim().split(/\s+/)
+    if (f[2] === 'sdd' || f[2] === 'sde') devs.set(`${f[0]}:${f[1]}`, f[2])
+  }
+  const now = new Map<string, number>()
+  for (const line of text.split('\n')) {
+    const i = line.indexOf(':')
+    if (i < 0) continue
+    const [mm, kind, v] = line.slice(i + 1).trim().split(/\s+/)
+    if (kind !== 'Total' || !mm || !devs.has(mm)) continue
+    now.set(`${line.slice(0, i)}|${mm}`, Number(v))
+  }
+  const prev = prevIo
+  prevIo = now
+  if (!prev || !now.size) return null
+  const ciCtr = new Set(ctrs.filter(c => /^[0-9a-f]{32}_|^gh-runner-\d+$/.test(c.name)).map(c => c.id))
+  const whoOf = (path: string): keyof Share => {
+    if (path.startsWith(`${CG}/gh-runners/`)) return 'ci'
+    // /sys/fs/cgroup/blkio/docker/<id>/… → split('/') 의 6번째가 컨테이너 ID
+    if (path.startsWith(`${CG}/docker/`)) return ciCtr.has(path.split('/')[6] ?? '') ? 'ci' : 'people'
+    if (path.startsWith(`${CG}/user.slice/`)) return 'people'
+    if (path.startsWith(`${CG}/system.slice/`)) return 'system'
+    return 'unknown'
+  }
+  const out: Record<string, Share> = {}
+  for (const [key, v] of now) {
+    const [path = '', mm = ''] = key.split('|')
+    const dev = devs.get(mm)
+    if (!dev) continue
+    // 직전에 없던 cgroup 은 그사이 생긴 컨테이너 — 카운터가 0 에서 시작했으므로 값 전체가 이번 몫
+    const d = Math.max(0, v - (prev.get(key) ?? 0))
+    const sh = (out[dev] ??= { ci: 0, people: 0, system: 0, unknown: 0 })
+    sh[whoOf(path)] += d
+  }
+  return { sdd: out.sdd ?? null, sde: out.sde ?? null }
+}
+
 // lat 로그 한 줄 → 디스크 값. E 줄은 그 초, M 줄은 그 분의 최댓값이다.
 function parseLat(line: string, at: number): Snapshot['disk'] {
   const t = /^[EM] (\d\d):(\d\d):(\d\d)/.exec(line)
@@ -170,9 +219,13 @@ async function refresh($: EngineInterface) {
   inFlight = true
   const at = await $.clock.now()
   try {
-    const [units, ps, journal, lat] = await Promise.all([
+    const [units, ps, cgio, journal, lat] = await Promise.all([
       run($, ['systemctl', '--user', 'is-active', ...SLOTS.map(n => `github-litbig-jit@${n}`)], 15_000, true),
-      run($, ['docker', 'ps', '--format', '{{.Names}}\t{{.Status}}']),
+      run($, ['docker', 'ps', '--no-trunc', '--format', '{{.ID}}\t{{.Names}}\t{{.Status}}']),
+      // 그룹별 IO 카운터 — 컨테이너 수만큼 파일이 있어 셸 glob 으로 한 번에 읽는다(약 6ms)
+      run($, ['sh', '-c', `grep -H Total ${CG}/blkio.throttle.io_serviced ${CG}/user.slice/blkio.throttle.io_serviced_recursive ` +
+        `${CG}/system.slice/blkio.throttle.io_serviced_recursive ${CG}/gh-runners/*/blkio.throttle.io_serviced ` +
+        `${CG}/docker/*/blkio.throttle.io_serviced 2>/dev/null; true`]),
       run($, ['journalctl', '--user', '-u', 'github-litbig-jit@*', '-o', 'json',
         '--output-fields=MESSAGE,_SYSTEMD_USER_UNIT', '--no-pager',
         ...(cursor ? [`--after-cursor=${cursor}`] : ['--since', '-7d'])]),
@@ -183,8 +236,10 @@ async function refresh($: EngineInterface) {
     const stats = (typeof fsText === 'string' && fsText) || (await run($, ['cat', '/proc/diskstats'])) || ''
     const unitLines = (units ?? '').trim().split('\n')
     const ctrs = (ps ?? '').trim().split('\n').filter(Boolean).map(l => {
-      const [name = '', status = ''] = l.split('\t')
-      return { name, status }
+      const f = l.split('\t')
+      // ID·이름·상태(예전 형식 이름·상태도 받는다)
+      const [id = '', name = '', status = ''] = f.length >= 3 ? f : ['', f[0], f[1]]
+      return { id, name, status }
     })
     if (journal === null) {
       // 커서가 낡았으면(journal 회전) 다음 틱에 7일부터 다시 읽는다
@@ -240,6 +295,7 @@ async function refresh($: EngineInterface) {
       jobCtrs,
       disk: parseLat((lat ?? '').trim(), at),
       live: liveDisk(stats, at),
+      share: ioShare(cgio ?? '', ctrs, stats),
       error: null,
     }))
   } catch (err) {
@@ -295,6 +351,7 @@ export const register: Register = on => {
     if ((await $.ui.panes()).some(p => p.id === OLD_PANE)) await $.ui.close({ id: OLD_PANE })
     cursor = null
     prevDisk = new Map()
+    prevIo = null
     void refresh($)
     $.clock.every(TICK_MS, () => void refresh($))
     return next(e)
@@ -330,6 +387,11 @@ async function cards($: EngineInterface, e: RenderEvent, w: number) {
   const down = s.slots.filter(x => x.unit !== 'active' || !x.container).length
   const orphans = s.jobCtrs.filter(c => upMs(c.status) >= ORPHAN_MS)
 
+  // 러너 프로세스가 GitHub 에 붙어 있는 슬롯 — 유닛·컨테이너가 살아 있고 journal 상 online
+  const isOnline = (x: Slot) => x.unit === 'active' && x.container && x.link === 'online'
+  const online = s.slots.filter(isOnline).length
+  const starting = s.slots.filter(x => x.unit === 'active' && x.link === 'starting').length
+  const errored = s.slots.filter(x => x.link === 'error').length
   // ---- runners: 슬롯 4개
   const slotRow = (x: Slot) => {
     const ok = x.unit === 'active' && x.container
@@ -375,16 +437,20 @@ async function cards($: EngineInterface, e: RenderEvent, w: number) {
   }
   const slotGauge = gauge((busy / s.slots.length) * 100, s.slots.length)
   const runnersCard = (
-    <Box flexDirection="column" borderStyle="round" borderColor={down ? C.warn : C.agent} paddingX={1} marginTop={1} width={w}>
+    <Box flexDirection="column" borderStyle="round" borderColor={down ? C.warn : orphans.length ? C.amber : C.agent} paddingX={1} marginTop={1} width={w}>
       <Box justifyContent="space-between">
         <Text color={C.agent} bold wrap="truncate">
           runners · Z840C
         </Text>
         <Box flexShrink={0}>
+          {/* 1초마다 갱신하므로 평소엔 감춘다 — 수집이 3초 넘게 밀릴 때만 얼마나 낡았는지 보인다 */}
+          {now - s.at >= 3_000 && (
+            <Text color={C.amber}>{dur(now - s.at)} ago · </Text>
+          )}
           <Text color={busy ? C.main : C.dim}>{busy ? `● ${busy} busy` : '○ idle'}</Text>
         </Box>
       </Box>
-      <Text>
+      <Text wrap="truncate">
         <Text color={C.dim}>slots </Text>
         <Text color={C.main}>{slotGauge.on}</Text>
         <Text color={C.faint}>{slotGauge.off}</Text>
@@ -392,76 +458,16 @@ async function cards($: EngineInterface, e: RenderEvent, w: number) {
           {' '}
           {busy}/{s.slots.length}
         </Text>
-        {down > 0 && <Text color={C.warn}> · {down} down</Text>}
-      </Text>
-      {s.slots.map(slotRow)}
-    </Box>
-  )
-
-  // ---- host: 디스크 · GitHub 등록 · job 컨테이너
-  // 사용률은 /proc/diskstats 로 직접 잰 값(live)을 쓰고, 아직 없을 때(첫 틱)만 lat 로그 값을 쓴다.
-  // lat 로그는 조용하면 1분에 한 줄(M)만 쓴다 — 70초 넘게 새 줄이 없으면 조용한 것(probe 표시에만 쓴다)
-  const quiet = !s.disk || s.disk.age > 70
-  const live = s.live !== null
-  const diskRow = (name: string, mount: string, v: { util: number; await: number } | null) => {
-    const off = !live && quiet
-    const pct = off || !v ? 0 : v.util
-    const g = gauge(pct, 10)
-    const hot = pct >= 90
-    return (
-      <Box>
-        <Box width={4} flexShrink={0}>
-          <Text color={C.dim}>{name}</Text>
-        </Box>
-        <Text color={hot ? C.warn : pct >= 50 ? C.amber : C.ok}>{g.on}</Text>
-        <Text color={C.faint}>{g.off}</Text>
-        <Box width={5} flexShrink={0} justifyContent="flex-end">
-          <Text bold={hot}>{off ? '—' : `${pct}%`}</Text>
-        </Box>
-        <Box flexGrow={1} marginLeft={1}>
-          <Text color={C.dim} wrap="truncate">
-            {mount}
-            {!off && v && v.await > 0 ? ` · ${v.await}ms` : ''}
-          </Text>
-        </Box>
-      </Box>
-    )
-  }
-  // 러너 프로세스가 GitHub 에 붙어 있는 슬롯 — 유닛·컨테이너가 살아 있고 journal 상 online
-  const isOnline = (x: Slot) => x.unit === 'active' && x.container && x.link === 'online'
-  const online = s.slots.filter(isOnline).length
-  const starting = s.slots.filter(x => x.unit === 'active' && x.link === 'starting').length
-  const errored = s.slots.filter(x => x.link === 'error').length
-  const probe = !quiet && s.disk ? s.disk.probe : null
-  const hostCard = (
-    <Box flexDirection="column" borderStyle="round" borderColor={orphans.length ? C.amber : C.faint} paddingX={1} marginTop={1} width={w}>
-      <Box justifyContent="space-between">
-        <Text color={C.dim} wrap="truncate">
-          host · disk · github
-        </Text>
-        {/* 1초마다 갱신하므로 평소엔 감춘다 — 수집이 3초 넘게 밀릴 때만 얼마나 낡았는지 보인다 */}
-        {now - s.at >= 3_000 && (
-          <Box flexShrink={0}>
-            <Text color={C.amber}>{dur(now - s.at)} ago</Text>
-          </Box>
-        )}
-      </Box>
-      {diskRow('sdd', '/home3 runner', live ? s.live?.sdd ?? null : s.disk?.sdd ?? null)}
-      {diskRow('sde', '/home4 docker', live ? s.live?.sde ?? null : s.disk?.sde ?? null)}
-      {probe !== null && (
-        <Text>
-          <Text color={C.dim}>probe </Text>
-          <Text color={probe >= 500 ? C.warn : probe >= 100 ? C.amber : C.ok}>/home3 4KB read {probe}ms</Text>
-        </Text>
-      )}
-      <Text wrap="truncate">
-        <Text color={C.dim}>github </Text>
+        {/* GitHub 연결(online)도 같은 줄에 — journal 의 러너 출력으로 판단 */}
+        <Text color={C.dim}> · </Text>
         <Text color={online === s.slots.length ? C.ok : C.warn}>
           {online}/{s.slots.length} online
         </Text>
         {starting > 0 && <Text color={C.dim}> · {starting} 교체 중</Text>}
         {errored > 0 && <Text color={C.warn}> · {errored} 오류</Text>}
+        {down > 0 && <Text color={C.warn}> · {down} down</Text>}
       </Text>
+      {s.slots.map(slotRow)}
       <Text wrap="truncate">
         <Text color={C.dim}>jobs </Text>
         <Text>{s.jobCtrs.length} ctr</Text>
@@ -483,6 +489,100 @@ async function cards($: EngineInterface, e: RenderEvent, w: number) {
       {s.error && (
         <Text color={C.warn} wrap="truncate">
           {s.error}
+        </Text>
+      )}
+    </Box>
+  )
+
+  // ---- disk: 디스크만(사용률을 누가 냈나로 나눈 막대 · probe). job 컨테이너·고아는 runners 카드에
+  // 사용률은 /proc/diskstats 로 직접 잰 값(live)을 쓰고, 아직 없을 때(첫 틱)만 lat 로그 값을 쓴다.
+  // lat 로그는 조용하면 1분에 한 줄(M)만 쓴다 — 70초 넘게 새 줄이 없으면 조용한 것(probe 표시에만 쓴다)
+  const quiet = !s.disk || s.disk.age > 70
+  const live = s.live !== null
+  // 그룹 색 — CI 는 러너 카드의 running 과 같은 색
+  const WHO: { key: keyof Share; label: string; color: string }[] = [
+    { key: 'ci', label: 'CI', color: C.main },
+    { key: 'people', label: '사람', color: C.agent },
+    { key: 'system', label: '시스템', color: C.amber },
+    { key: 'unknown', label: '불명', color: C.faint },
+  ]
+  const diskRow = (name: string, mount: string, v: { util: number; await: number } | null, sh: Share | null) => {
+    const off = !live && quiet
+    const pct = off || !v ? 0 : v.util
+    const g = gauge(pct, 10)
+    const hot = pct >= 90
+    const total = sh ? sh.ci + sh.people + sh.system + sh.unknown : 0
+    // 켜진 칸을 그룹별 IO 비율로 나눈다(최대 나머지 방식) — 구분이 없으면 예전처럼 사용률 색 한 가지
+    const cells: { color: string; n: number }[] = []
+    if (sh && total > 0 && g.on.length > 0) {
+      const raw = WHO.map(w => (sh[w.key] / total) * g.on.length)
+      const n = raw.map(Math.floor)
+      let left = g.on.length - n.reduce((a, b) => a + b, 0)
+      raw.map((r, i) => ({ i, rem: r - Math.floor(r) })).sort((a, b) => b.rem - a.rem).forEach(({ i }) => {
+        if (left > 0) {
+          n[i] = (n[i] ?? 0) + 1
+          left--
+        }
+      })
+      WHO.forEach((w, i) => cells.push({ color: w.color, n: n[i] ?? 0 }))
+    }
+    // 사용률 % 를 그룹 몫으로 나눈 숫자(0 이 아닌 것만)
+    const parts = sh && total > 0 && pct > 0
+      ? WHO.map(w => ({ ...w, pts: Math.round((pct * sh[w.key]) / total) })).filter(w => w.pts > 0)
+      : []
+    return (
+      <Box flexDirection="column">
+        <Box>
+          <Box width={4} flexShrink={0}>
+            <Text color={C.dim}>{name}</Text>
+          </Box>
+          {cells.length ? (
+            cells.map(c => (c.n > 0 ? <Text color={c.color}>{'▮'.repeat(c.n)}</Text> : null))
+          ) : (
+            <Text color={hot ? C.warn : pct >= 50 ? C.amber : C.ok}>{g.on}</Text>
+          )}
+          <Text color={C.faint}>{g.off}</Text>
+          <Box width={5} flexShrink={0} justifyContent="flex-end">
+            <Text bold={hot} color={hot ? C.warn : pct >= 50 ? C.amber : C.text}>{off ? '—' : `${pct}%`}</Text>
+          </Box>
+          <Box flexGrow={1} marginLeft={1}>
+            <Text color={C.dim} wrap="truncate">
+              {mount}
+              {!off && v && v.await > 0 ? ` · ${v.await}ms` : ''}
+            </Text>
+          </Box>
+        </Box>
+        {parts.length > 0 && (
+          <Box marginLeft={4}>
+            <Text wrap="truncate">
+              {parts.map((w, i) => (
+                <Text>
+                  {i > 0 && <Text color={C.dim}>{' · '}</Text>}
+                  <Text color={w.color}>
+                    {w.label} {w.pts}
+                  </Text>
+                </Text>
+              ))}
+            </Text>
+          </Box>
+        )}
+      </Box>
+    )
+  }
+  const probe = !quiet && s.disk ? s.disk.probe : null
+  const hostCard = (
+    <Box flexDirection="column" borderStyle="round" borderColor={C.faint} paddingX={1} marginTop={1} width={w}>
+      <Box justifyContent="space-between">
+        <Text color={C.dim} wrap="truncate">
+          disk · Z840C
+        </Text>
+      </Box>
+      {diskRow('sdd', '/home3 runner', live ? s.live?.sdd ?? null : s.disk?.sdd ?? null, live ? s.share?.sdd ?? null : null)}
+      {diskRow('sde', '/home4 docker', live ? s.live?.sde ?? null : s.disk?.sde ?? null, live ? s.share?.sde ?? null : null)}
+      {probe !== null && (
+        <Text>
+          <Text color={C.dim}>probe </Text>
+          <Text color={probe >= 500 ? C.warn : probe >= 100 ? C.amber : C.ok}>/home3 4KB read {probe}ms</Text>
         </Text>
       )}
     </Box>

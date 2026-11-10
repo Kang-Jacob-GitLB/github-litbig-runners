@@ -37,6 +37,11 @@ export type Snapshot = {
     sdd: { util: number; await: number } | null
     sde: { util: number; await: number } | null
   } | null
+  // 디스크 IO 를 누가 냈나(1초 동안의 IO 횟수) — CI·사람·시스템·불명(커널 writeback). 첫 틱엔 null
+  share: {
+    sdd: { ci: number; people: number; system: number; unknown: number } | null
+    sde: { ci: number; people: number; system: number; unknown: number } | null
+  } | null
   error: string | null
 }
 

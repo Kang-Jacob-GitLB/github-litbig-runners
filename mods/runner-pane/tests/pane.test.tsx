@@ -81,7 +81,8 @@ test('flightdeck pane 아래에 runner 카드가 붙고, flightdeck 원본은 �
   expect((await ui.find({ type: 'Text', text: /^s3000abr$/ }))?.props.color).toBe('text')
   // 그 뒤에 워크플로 이름 #실행 번호(48칸 패널이라 끝이 … 으로 잘린다)
   expect((await ui.find({ type: 'Text', text: /^Build/ }))?.props.color).toBe('inactive')
-  expect((await ui.findAll({ type: 'Text', text: /^ · $/ })).length).toBe(2)
+  // 저장소·job·워크플로 사이 구분 점 2개 + slots 줄의 online 앞 1개
+  expect((await ui.findAll({ type: 'Text', text: /^ · $/ })).length).toBe(3)
   expect((await ui.find({ type: 'Text', text: /^5m00s$/ }))?.text).toBe('5m00s')
   expect((await ui.find({ type: 'Text', text: /failed · no ctr/ }))?.text).toBe('failed · no ctr')
   expect((await ui.find({ type: 'Text', text: /^✗$/ }))?.props.color).toBe('error')
@@ -191,5 +192,61 @@ test('job 이름이 길면 … 으로 줄이고 진행 시간은 늘 보인다',
   const repo = ((await ui.find({ type: 'Text', text: /^EYEL-B4000AMR$/ }))?.text ?? '') + ' · '
   const w = (t: string) => [...t].reduce((n, ch) => n + (/[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uff00-\uff60]/.test(ch) ? 2 : 1), 0)
   expect(4 + w(repo) + w(name?.text ?? '') + 1 + 5 <= 44).toBe(true)
+  await ui.unmount()
+})
+
+test('디스크 막대를 CI·사람·불명 몫으로 나눠 색칠하고, online 은 slots 줄에 붙는다', async ($, on) => {
+  // sdd: 1초 동안 io_ticks 600ms(60%), IO 를 CI 30 · 사람 10 · 불명(root writeback) 60 건 냈다
+  const ds = (busy: number) => `   8      48 sdd 0 0 0 0 0 0 0 0 0 ${busy} 0\n   8      64 sde 0 0 0 0 0 0 0 0 0 0 0\n`
+  const CGP = '/sys/fs/cgroup/blkio'
+  const RUNNER = 'a'.repeat(64)
+  const JOB = 'b'.repeat(64)
+  const DEV = 'c'.repeat(64)
+  const cg = (root: number, user: number, runner: number, job: number, dev: number) => [
+    `${CGP}/blkio.throttle.io_serviced:8:48 Total ${root}`,
+    `${CGP}/user.slice/blkio.throttle.io_serviced_recursive:8:48 Total ${user}`,
+    `${CGP}/system.slice/blkio.throttle.io_serviced_recursive:8:48 Total 0`,
+    `${CGP}/gh-runners/${RUNNER}/blkio.throttle.io_serviced:8:48 Total ${runner}`,
+    `${CGP}/docker/${JOB}/blkio.throttle.io_serviced:8:48 Total ${job}`,
+    `${CGP}/docker/${DEV}/blkio.throttle.io_serviced:8:48 Total ${dev}`,
+    `${CGP}/docker/${DEV}/blkio.throttle.io_serviced:Total ${dev}`,
+  ].join('\n')
+  const disk = [ds(10_000), ds(10_600)]
+  // 러너 +10, job 컨테이너 +20 → CI 30 / 사람 세션 +4, 개발 컨테이너 +6 → 사람 10 / root +60 → 불명 60
+  const io = [cg(1_000, 100, 50, 0, 7), cg(1_060, 104, 60, 20, 13)]
+  const clock = mock.clock(on, { now: NOW })
+  on('ui.panes', () => ({ value: [] }))
+  on('session.root', () => ({ value: '/home3/jacob/github-litbig-runners' }))
+  on('fs.read', () => ({ value: disk.shift() ?? '' }))
+  on('process.run', (_, e) => {
+    const out: Record<string, string> = {
+      ...OUT,
+      tail: '',
+      docker: `${RUNNER}\tgh-runner-1\tUp 3 minutes\n${JOB}\t${'f'.repeat(32)}_ghcriolitbiggits3000abrqgtools_1a2b3c\tUp 1 minute\n${DEV}\teyel-b4000amr-image_jacob\tUp 5 days`,
+    }
+    // 객체를 매 호출 새로 만들므로 표본은 sh 호출 때만 꺼낸다
+    const stdout = e.argv[0] === 'sh' ? io.shift() ?? '' : out[e.argv[0] ?? ''] ?? ''
+    return { value: { exitCode: 0, stdout, stderr: '' } }
+  })
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('ui.render', ($, e) => {
+    const { Text } = $.ui.resolve(e)
+    return <Text>FLIGHTDECK-ORIGINAL</Text>
+  })
+  await $.session.start({ cwd: '/home3/jacob/github-litbig-runners', surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  await clock.advance(1_000)
+  const ui = await $.ui.mount(FD)
+  expect((await ui.find({ type: 'Text', text: /^60%$/ }))?.text).toBe('60%')
+  // 6칸을 30:10:60 으로 나누면 1.8·0.6·3.6 → 내림 1·0·3, 남은 2칸은 나머지 큰 순(0.8 CI, 0.6 사람·불명 중 앞) → CI 2 · 사람 1 · 불명 3
+  expect((await ui.findAll({ type: 'Text', text: /^CI 18$/ })).map(x => x.props.color)).toContain('claude')
+  expect((await ui.findAll({ type: 'Text', text: /^사람 6$/ })).map(x => x.props.color)).toContain('suggestion')
+  expect((await ui.findAll({ type: 'Text', text: /^불명 36$/ })).map(x => x.props.color)).toContain('subtle')
+  const bars = (await ui.findAll({ type: 'Text', text: /^▮+$/ })).map(x => `${x.props.color}:${x.text.length}`)
+  expect(bars).toContain('claude:2')
+  expect(bars).toContain('suggestion:1')
+  expect(bars).toContain('subtle:3')
+  // online 은 runners 카드 slots 줄에
+  expect((await ui.find({ type: 'Text', text: /^slots /}))?.text).toContain('online')
   await ui.unmount()
 })
