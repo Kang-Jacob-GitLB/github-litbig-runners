@@ -29,6 +29,27 @@ cleanup_offline() {
   done
 }
 
+# 고아 job 컨테이너 정리 — job 이 취소되면 러너가 job 컨테이너(이름 <32자리hex>_<이미지>_<6자리>)와
+# github_network_* 를 못 지우고 끝날 때가 있다. 러너는 1회용이라 그 뒤로 챙길 주인이 없다.
+# GitHub job 최대 시간이 6시간이므로 그보다 오래된 것만 지운다(지금 도는 다른 슬롯의 job 은 안 건드린다).
+# 사람이 이름 붙인 컨테이너(…_qgimg 등)는 이름 형식이 달라 대상이 아니다. 네트워크는 비어 있을 때만 지워진다.
+ORPHAN_SEC=$((6*3600))
+cleanup_orphans() {
+  local now id name created net
+  now=$(date +%s)
+  docker ps -a --format '{{.ID}} {{.Names}}' | grep -E ' [0-9a-f]{32}_' |
+  while read -r id name; do
+    created=$(date -d "$(docker inspect -f '{{.Created}}' "$id" 2>/dev/null)" +%s 2>/dev/null) || continue
+    (( now - created > ORPHAN_SEC )) && docker rm -f "$id" >/dev/null 2>&1 && log "고아 job 컨테이너 삭제: $name"
+  done
+  docker network ls --filter name=github_network_ --format '{{.Name}}' |
+  while read -r net; do
+    created=$(docker network inspect -f "{{.Created.Unix}}" "$net" 2>/dev/null) || continue
+    (( now - created > ORPHAN_SEC )) && docker network rm "$net" >/dev/null 2>&1 && log "고아 job 네트워크 삭제: $net"
+  done
+  return 0
+}
+
 # 러너 패키지를 최신 릴리스로 유지한다(1시간에 한 번 확인, 슬롯 간 flock).
 update_pkg() {
   local stamp=$BASE/_pkg/.checked latest cur
@@ -57,6 +78,7 @@ while true; do
     log "docker/이미지 대기"; sleep 10
   done
   cleanup_offline
+  cleanup_orphans
   update_pkg
   # 슬롯 초기화 — job 컨테이너가 root 로 남긴 파일까지 지우려고 root 컨테이너로 삭제한다.
   docker run --rm -u 0 -v "$BASE/jit:/jit" --entrypoint rm "$IMAGE" -rf "/jit/$N"
