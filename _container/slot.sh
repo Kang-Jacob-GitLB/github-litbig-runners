@@ -1,6 +1,6 @@
 #!/bin/bash
 # Z840C 1회용(JIT) 러너 슬롯 — 사용: slot.sh <번호>
-# 반복: 오프라인 잔여 등록 정리 → 슬롯 초기화(러너 새로 풀기) → JIT 등록 → 컨테이너에서 job 1건 → 폐기
+# 반복: 오프라인 잔여 등록 정리 → 슬롯 초기화(공용 러너 본체 하드링크) → JIT 등록 → 컨테이너에서 job 1건 → 폐기
 set -uo pipefail
 N=${1:?슬롯 번호}
 BASE=/home3/jacob/github-litbig-runners
@@ -68,6 +68,32 @@ update_pkg() {
   exec 9>&-
 }
 
+# 러너 본체 공유 — 패키지를 버전마다 한 번만 풀어 두고(_pkg/tree-<버전>) 슬롯에는 하드링크로 깐다.
+# 예전엔 교체마다 218MB 압축을 풀어 683MB(9천여 파일)를 sdd 에 새로 썼다(하루 70회면 ~48GB).
+# 하드링크는 같은 파일시스템(/home3)이라 데이터 쓰기 없이 디렉터리 항목만 만든다.
+# 공용 파일은 쓰기 금지(a-w)로 둔다 — run.sh 의 `cp -f` 처럼 덮어쓰려 들면 제자리 수정 대신
+# 링크를 끊고 새 파일을 만들어서, 한 슬롯의 변경이 다른 슬롯·공용본으로 번지지 않는다.
+link_tree() {
+  local ver tree t
+  ver=$(cat "$BASE/_pkg/VERSION" 2>/dev/null) || return 1
+  tree=$BASE/_pkg/tree-$ver
+  if [ ! -e "$tree/.ok" ]; then
+    exec 8>"$BASE/_pkg/.tree.lock"; flock 8
+    if [ ! -e "$tree/.ok" ]; then
+      rm -rf "$tree.tmp" && mkdir -p "$tree.tmp" && tar -xzf "$PKG" -C "$tree.tmp" || { exec 8>&-; return 1; }
+      find "$tree.tmp" -type f -exec chmod a-w {} +
+      touch "$tree.tmp/.ok" && rm -rf "$tree" && mv "$tree.tmp" "$tree"
+      log "러너 본체 공용본 준비: tree-$ver"
+      # 지난 버전 공용본은 지운다. 아직 쓰는 슬롯이 있어도 하드링크라 그 슬롯 파일은 남는다.
+      for t in "$BASE"/_pkg/tree-*; do
+        [ "$t" = "$tree" ] || [ "$t" = "$tree.tmp" ] || { chmod -R u+w "$t" 2>/dev/null; rm -rf "$t"; }
+      done
+    fi
+    exec 8>&-
+  fi
+  cp -al "$tree/." "$SLOT/" && rm -f "$SLOT/.ok"
+}
+
 stop() { log "중지 요청 — 진행 중 job 정리 대기"; docker stop -t 300 "$CTR" >/dev/null 2>&1; exit 0; }
 trap stop TERM INT
 
@@ -82,7 +108,7 @@ while true; do
   update_pkg
   # 슬롯 초기화 — job 컨테이너가 root 로 남긴 파일까지 지우려고 root 컨테이너로 삭제한다.
   docker run --rm -u 0 -v "$BASE/jit:/jit" --entrypoint rm "$IMAGE" -rf "/jit/$N"
-  mkdir -p "$SLOT" && tar -xzf "$PKG" -C "$SLOT" || { log "러너 압축 해제 실패"; sleep 30; continue; }
+  mkdir -p "$SLOT" && link_tree || { log "러너 본체 준비 실패"; sleep 30; continue; }
 
   # 이름 = 접두사 + 슬롯 번호 + 등록 시각(epoch 초, 36진수 6자리). 한 슬롯은 순차로 돌아 같은 초에 두 번
   # 등록할 수 없고, 슬롯끼리는 번호로 갈리므로 겹치지 않는다. 시각 복원: python3 -c "print(int('<6자리>',36))"
