@@ -324,9 +324,12 @@ async function cards($: EngineInterface, e: RenderEvent, w: number) {
         <Text color={C.dim} wrap="truncate">
           host · disk · github
         </Text>
-        <Box flexShrink={0}>
-          <Text color={C.faint}>{dur(now - s.at)} ago</Text>
-        </Box>
+        {/* 1초마다 갱신하므로 평소엔 감춘다 — 수집이 3초 넘게 밀릴 때만 얼마나 낡았는지 보인다 */}
+        {now - s.at >= 3_000 && (
+          <Box flexShrink={0}>
+            <Text color={C.amber}>{dur(now - s.at)} ago</Text>
+          </Box>
+        )}
       </Box>
       {diskRow('sdd', '/home3 runner', s.disk?.sdd ?? null)}
       {diskRow('sde', '/home4 docker', s.disk?.sde ?? null)}
