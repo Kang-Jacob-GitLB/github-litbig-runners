@@ -54,7 +54,7 @@ flightdeck 의 `ui.render`(Pane, requestId `flightdeck`) 훅은 `next` 를 부�
 
 ```bash
 claude plugin validate mods/runner-pane   # author·icon 경고 2개는 무시 가능
-claude plugin test mods/runner-pane       # 4 tests
+claude plugin test mods/runner-pane       # 5 tests
 # 편집 후 Claude Code 에서 /reload-plugins — 폴더 마켓플레이스라 재설치 불필요
 ```
 

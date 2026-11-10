@@ -231,6 +231,29 @@ async function refresh($: EngineInterface) {
   }
 }
 
+// 터미널 칸 수 — 한글·CJK·전각은 2칸
+const cellW = (ch: string) => {
+  const c = ch.codePointAt(0) ?? 0
+  return (c >= 0x1100 && c <= 0x115f) || (c >= 0x2e80 && c <= 0xa4cf) || (c >= 0xac00 && c <= 0xd7a3) ||
+    (c >= 0xf900 && c <= 0xfaff) || (c >= 0xfe30 && c <= 0xfe4f) || (c >= 0xff00 && c <= 0xff60) || (c >= 0xffe0 && c <= 0xffe6)
+    ? 2
+    : 1
+}
+const textW = (t: string) => [...t].reduce((n, ch) => n + cellW(ch), 0)
+// max 칸을 넘으면 뒤를 잘라 … 을 붙인다
+const fit = (t: string, max: number) => {
+  if (max <= 0) return ''
+  if (textW(t) <= max) return t
+  let out = ''
+  let n = 0
+  for (const ch of t) {
+    if (n + cellW(ch) > max - 1) break
+    out += ch
+    n += cellW(ch)
+  }
+  return out + '…'
+}
+
 const dur = (ms: number) => {
   const s = Math.max(0, Math.floor(ms / 1000))
   if (s < 60) return `${s}s`
@@ -296,6 +319,12 @@ async function cards($: EngineInterface, e: RenderEvent, w: number) {
     const label = !ok ? `${x.unit}${x.container ? '' : ' · no ctr'}` : (x.job ?? 'idle')
     const failed = !x.job && !!x.lastResult && x.lastResult !== 'Succeeded'
     const right = x.job && x.since ? dur(now - x.since) : !ok ? '' : x.lastResult ? (failed ? '✗' : '✓') : ''
+    // 진행 시간이 늘 보이도록 가운데 글자를 칸 수로 직접 자른다
+    // 카드 안쪽 폭 = w - 테두리 2 - 좌우 여백 2, 거기서 슬롯 번호 4칸·오른쪽 여백 1칸·진행 시간을 뺀다
+    const room = w - 4 - 4 - (right ? textW(right) + 1 : 0)
+    const repo = ok && x.job && x.repo ? `${x.repo} ` : ''
+    const repoShown = fit(repo, room)
+    const labelShown = fit(label, room - textW(repoShown))
     return (
       <Box>
         <Box width={4} flexShrink={0}>
@@ -305,13 +334,15 @@ async function cards($: EngineInterface, e: RenderEvent, w: number) {
         </Box>
         <Box flexGrow={1}>
           <Text wrap="truncate">
-            {ok && x.job && x.repo && <Text color={C.agent}>{x.repo} </Text>}
-            <Text color={x.job ? C.text : C.dim}>{label}</Text>
+            {repoShown && <Text color={C.agent}>{repoShown}</Text>}
+            {labelShown && <Text color={x.job ? C.text : C.dim}>{labelShown}</Text>}
           </Text>
         </Box>
-        <Box flexShrink={0} marginLeft={1}>
-          <Text color={failed ? C.warn : C.dim}>{right}</Text>
-        </Box>
+        {right && (
+          <Box flexShrink={0} marginLeft={1}>
+            <Text color={failed ? C.warn : C.dim}>{right}</Text>
+          </Box>
+        )}
       </Box>
     )
   }

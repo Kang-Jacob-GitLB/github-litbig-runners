@@ -154,3 +154,33 @@ test('디스크 막대는 /proc/diskstats 를 1초 간격으로 직접 재서 �
   expect((await ui.find({ type: 'Text', text: /^0%$/ }))?.text).toBe('0%')
   await ui.unmount()
 })
+
+test('job 이름이 길면 … 으로 줄이고 진행 시간은 늘 보인다', async ($, on) => {
+  on('ui.panes', () => ({ value: [] }))
+  on('session.root', () => ({ value: '/home3/jacob/github-litbig-runners' }))
+  on('fs.list', (_, e) => ({ value: e.path.endsWith('/jit/1/_work') ? [{ name: 'EYEL-B4000AMR', kind: 'dir', size: 0, mtimeMs: 0, isLink: false }] : [] }))
+  on('clock.now', () => ({ value: NOW }))
+  on('clock.every', () => ({ value: undefined }))
+  on('process.run', (_, e) => {
+    const out: Record<string, string> = {
+      ...OUT,
+      journalctl: jl(1, NOW - 125_000, 'Running job: buildapp 빌드 검증 (AP app 묶음) — 아주 긴 job 이름이 붙은 경우'),
+    }
+    return { value: { exitCode: 0, stdout: out[e.argv[0] ?? ''] ?? '', stderr: '' } }
+  })
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('ui.render', ($, e) => {
+    const { Text } = $.ui.resolve(e)
+    return <Text>FLIGHTDECK-ORIGINAL</Text>
+  })
+  await $.session.start({ cwd: '/home3/jacob/github-litbig-runners', surface: 'terminal', isInteractive: true })
+  const ui = await $.ui.mount(FD) // bodyColumns 48
+  expect((await ui.find({ type: 'Text', text: /^2m05s$/ }))?.text).toBe('2m05s')
+  const name = await ui.find({ type: 'Text', text: /^buildapp.*…$/ })
+  expect(name?.text.endsWith('…')).toBe(true)
+  // 번호 4 + 저장소 + job 이름 + 여백 1 + 진행 시간 이 카드 안쪽(48-4)을 넘지 않는다
+  const repo = (await ui.find({ type: 'Text', text: /^EYEL-B4000AMR $/ }))?.text ?? ''
+  const w = (t: string) => [...t].reduce((n, ch) => n + (/[\u1100-\u115f\u2e80-\ua4cf\uac00-\ud7a3\uff00-\uff60]/.test(ch) ? 2 : 1), 0)
+  expect(4 + w(repo) + w(name?.text ?? '') + 1 + 5 <= 44).toBe(true)
+  await ui.unmount()
+})
