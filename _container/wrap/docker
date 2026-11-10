@@ -1,0 +1,14 @@
+#!/bin/bash
+# 러너 공용 docker 래퍼 — job 컨테이너(container:/services:)와 step 의 docker run 에
+# 러너 컨테이너와 같은 제한을 붙인다: CPU 16개 분량(코어 고정 없음)·경합 시 양보·메모리 24G·nproc=16.
+# ccache 는 호스트 공용 디렉터리를 같은 경로로, 공용 SDK 저장소는 /opt/sdk 로 붙인다. 사용자가 같은 옵션을 다시 주면 뒤의 사용자 값이 이긴다.
+CC=/home3/jacob/github-litbig-runners/_ccache
+LIMITS=(--cpus=16 --cpu-shares=256 --memory=24g -e OMP_NUM_THREADS=16 -e NPROCS=16
+        -v "$CC:$CC" -e CCACHE_DIR="$CC" -e CCACHE_UMASK=000
+        -v /home3/jacob/github-litbig-runners/_sdk:/opt/sdk)
+# meson 패키지 캐시(_mesoncache)는 job 컨테이너에 붙이지 않는다 — job 컨테이너는 root 로 돌고 meson 은 받은 파일을
+# 0600 으로 저장해, 러너 컨테이너(uid 1004)의 빌드가 그 파일을 못 읽고 OSError 로 죽는다(2026-11-05 실측).
+case "$1" in
+  create|run) cmd=$1; shift; exec /usr/bin/docker "$cmd" "${LIMITS[@]}" "$@" ;;
+esac
+exec /usr/bin/docker "$@"

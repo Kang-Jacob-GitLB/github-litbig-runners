@@ -1,0 +1,16 @@
+[Unit]
+Description=GitHub Actions JIT runner (litbig-git, Z840C) slot %i
+After=network-online.target
+
+[Service]
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=%h/github-litbig-runners/_container/slot.sh %i
+ExecStopPost=-/usr/bin/docker rm -f gh-runner-%i
+# SIGTERM 은 slot.sh 에만 보내고, slot.sh 가 docker stop(SIGINT, 최대 300초)으로 러너를 정리한다.
+KillMode=process
+TimeoutStopSec=6min
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=default.target
