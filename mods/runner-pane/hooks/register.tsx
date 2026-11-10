@@ -41,6 +41,8 @@ let cursor: string | null = null
 let jobState = new Map<number, JobState>()
 // 슬롯·job 시작 시각 → 저장소 이름(진행 중 job 만, 끝난 job 은 지운다)
 const repoOf = new Map<string, string>()
+// 슬롯·job 시작 시각 → 「워크플로 이름 #실행 번호」
+const wfOf = new Map<string, string>()
 // 앞 갱신이 아직 안 끝났으면(부하로 명령이 느릴 때) 이번 틱은 건너뛴다
 let inFlight = false
 const freshState = () => new Map(SLOTS.map(n => [n, { job: null, since: null, lastJob: null, lastResult: null, link: 'offline' } as JobState]))
@@ -197,6 +199,7 @@ async function refresh($: EngineInterface) {
       container: ctrs.some(c => c.name === `gh-runner-${n}`),
       ...(jobState.get(n) ?? { job: null, since: null, lastJob: null, lastResult: null, link: 'offline' as const }),
       repo: null,
+      workflow: null,
     }))
     // 진행 중 job 의 저장소 이름 — 러너가 job 을 시작하면 jit/N/_work/<저장소>/ 를 만든다.
     // 슬롯은 job 1건마다 비워지므로 _ 로 시작하지 않는 폴더가 곧 지금 job 의 저장소다.
@@ -210,9 +213,24 @@ async function refresh($: EngineInterface) {
         if (dir) repoOf.set(key, dir.name)
       }
       x.repo = repoOf.get(key) ?? null
+      // 워크플로 이름·실행 번호 — job 실행 중 러너가 쓰는 _diag/Worker_*.log 앞부분(약 27KB 안)의
+      // job 정보에 `"k": "workflow"` / `"k": "run_number"` 로 들어 있다. 찾으면 그 job 동안 기억한다.
+      if (!wfOf.has(key)) {
+        const diag = `${REPO}/jit/${x.n}/_diag`
+        const logs = (await $.fs.list(diag).catch(() => [])).filter(e => e.kind === 'file' && e.name.startsWith('Worker_'))
+        const newest = logs.sort((a, b) => b.mtimeMs - a.mtimeMs)[0]
+        if (newest) {
+          const head = (await run($, ['head', '-c', '65536', `${diag}/${newest.name}`])) ?? ''
+          const wf = /"k": "workflow",\s*"v": "([^"]*)"/.exec(head)?.[1]
+          const no = /"k": "run_number",\s*"v": "(\d+)"/.exec(head)?.[1]
+          if (wf) wfOf.set(key, no ? `${wf} #${no}` : wf)
+        }
+      }
+      x.workflow = wfOf.get(key) ?? null
     }
     const live = new Set(slots.filter(x => x.job && x.since).map(x => `${x.n}:${x.since}`))
     for (const k of repoOf.keys()) if (!live.has(k)) repoOf.delete(k)
+    for (const k of wfOf.keys()) if (!live.has(k)) wfOf.delete(k)
     // job 컨테이너 = Actions 가 만드는 <32hex>_<image>_<6hex> 이름
     const jobCtrs = ctrs.filter(c => /^[0-9a-f]{32}_/.test(c.name))
 
@@ -325,6 +343,9 @@ async function cards($: EngineInterface, e: RenderEvent, w: number) {
     const repo = ok && x.job && x.repo ? `${x.repo} ` : ''
     const repoShown = fit(repo, room)
     const labelShown = fit(label, room - textW(repoShown))
+    // 워크플로는 자리가 남을 때만 붙인다(진행 시간·job 이름이 먼저)
+    const wf = ok && x.job && x.workflow ? ` · ${x.workflow}` : ''
+    const wfShown = fit(wf, room - textW(repoShown) - textW(labelShown))
     return (
       <Box>
         <Box width={4} flexShrink={0}>
@@ -336,6 +357,7 @@ async function cards($: EngineInterface, e: RenderEvent, w: number) {
           <Text wrap="truncate">
             {repoShown && <Text color={C.agent}>{repoShown}</Text>}
             {labelShown && <Text color={x.job ? C.text : C.dim}>{labelShown}</Text>}
+            {wfShown && <Text color={C.dim}>{wfShown}</Text>}
           </Text>
         </Box>
         {right && (

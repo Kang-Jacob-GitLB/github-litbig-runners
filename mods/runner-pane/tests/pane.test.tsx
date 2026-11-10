@@ -48,13 +48,19 @@ async function start($: Parameters<Parameters<typeof test>[1]>[0], on: Parameter
   on('fs.list', (_, e) => ({
     value: e.path.endsWith('/jit/1/_work')
       ? [{ name: '_temp', kind: 'dir', size: 0, mtimeMs: 0, isLink: false }, { name: 's3000abr', kind: 'dir', size: 0, mtimeMs: 0, isLink: false }]
-      : [],
+      : e.path.endsWith('/jit/1/_diag')
+        ? [{ name: 'Runner_1.log', kind: 'file', size: 1, mtimeMs: 2, isLink: false }, { name: 'Worker_1.log', kind: 'file', size: 1, mtimeMs: 1, isLink: false }]
+        : [],
   }))
   on('ui.toast', () => ({ value: undefined }))
   on('ui.log', () => ({ value: undefined }))
   on('clock.now', () => ({ value: NOW }))
   on('clock.every', () => ({ value: undefined }))
-  on('process.run', (_, e) => ({ value: { exitCode: 0, stdout: OUT[e.argv[0] ?? ''] ?? '', stderr: '' } }))
+  // Worker 로그 앞부분 — 러너가 실제로 쓰는 들여쓰기·줄바꿈 그대로
+  const worker = '        {\n          "k": "run_number",\n          "v": "1080"\n        },\n        {\n          "k": "workflow",\n          "v": "Build"\n        },\n'
+  on('process.run', (_, e) => ({
+    value: { exitCode: 0, stdout: e.argv[0] === 'head' && String(e.argv[3]).endsWith('/jit/1/_diag/Worker_1.log') ? worker : OUT[e.argv[0] ?? ''] ?? '', stderr: '' },
+  }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   // flightdeck 자리 — 그 pane 의 원래 그림을 대신한다
   on('ui.render', ($, e) => {
@@ -73,6 +79,8 @@ test('flightdeck pane 아래에 runner 카드가 붙고, flightdeck 원본은 �
   expect((await ui.find({ type: 'Text', text: /^build \/ build$/ }))?.text).toBe('build / build')
   // 진행 중 job 앞에 저장소 이름
   expect((await ui.find({ type: 'Text', text: /^s3000abr $/ }))?.props.color).toBe('suggestion')
+  // 그 뒤에 워크플로 이름 #실행 번호(48칸 패널이라 끝이 … 으로 잘린다)
+  expect((await ui.find({ type: 'Text', text: /^ · Build #1…$/ }))?.props.color).toBe('inactive')
   expect((await ui.find({ type: 'Text', text: /^5m00s$/ }))?.text).toBe('5m00s')
   expect((await ui.find({ type: 'Text', text: /failed · no ctr/ }))?.text).toBe('failed · no ctr')
   expect((await ui.find({ type: 'Text', text: /^✗$/ }))?.props.color).toBe('error')
