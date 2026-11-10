@@ -1,0 +1,68 @@
+# 운영 명령
+
+## 상태
+
+```bash
+systemctl --user status 'github-litbig-jit@*' --no-pager
+for i in 1 2 3 4; do echo "$i $(systemctl --user is-active github-litbig-jit@$i)"; done
+gh api orgs/litbig-git/actions/runners -q '.runners[] | select(.name|startswith("ubuntu-z840c-litbig-")) | "\(.name) \(.status) busy=\(.busy)"'
+docker ps --format '{{.Names}}\t{{.Status}}' | grep -E '^gh-runner|^[0-9a-f]{32}_'
+journalctl --user -u 'github-litbig-jit@*' --since -1h -o cat | grep -E 'Running job|completed with'
+stat -c %h jit/1/bin/Runner.Listener      # 러너 본체 링크 수(정상 5)
+gh api rate_limit -q .resources.core
+```
+
+## 슬롯 재시작 (busy 슬롯 제외)
+
+```bash
+for i in 1 2 3 4; do
+  b=$(gh api orgs/litbig-git/actions/runners -q ".runners[] | select(.name|startswith(\"ubuntu-z840c-litbig-$i-\")) | select(.status==\"online\") | .busy")
+  [ "$b" = true ] && { echo "slot $i busy — 건너뜀"; continue; }
+  systemctl --user restart github-litbig-jit@$i; sleep 15
+done
+```
+
+## slot.sh 안전하게 바꾸기
+
+```bash
+cp _container/slot.sh _container/slot.sh.new   # 편집은 .new 에
+bash -n _container/slot.sh.new && mv _container/slot.sh.new _container/slot.sh
+# → 위 재시작으로 반영. 한 슬롯 먼저 → 실제 job 성공 확인 → 나머지
+```
+
+함수만 시험하려면 `sed -n '/^func() {/,/^}/p' slot.sh > /tmp/f.sh` 로 떼어 `docker rm`·`rm` 을 `echo` 로 바꿔 돌린다.
+
+## 러너 이미지 다시 빌드
+
+```bash
+docker build -t litbig/gh-runner:latest _container/
+# 다음 교체부터 새 이미지 사용. 진행 중 job 에는 영향 없음
+```
+
+## 로거
+
+```bash
+systemctl --user status iolog iolat --no-pager
+tail -f /var/tmp/iolog-jacob/lat-$(date +%F).log
+python3 /home3/jacob/iolog/ioevents.py $(date +%F) --from 13:00 --to 14:00
+```
+
+## 디스크 부하 원인 찾기
+
+```bash
+iostat -dxy sdd sde 1 5
+for i in $(seq 10); do ps -eo stat,user,pid,comm,wchan:20 --no-headers | awk '$1~/^D/'; sleep 1; done | sort | uniq -c | sort -rn
+docker stats --no-stream --format '{{.Name}}\t{{.BlockIO}}'     # 두 번 떠서 차이 비교
+ps -eo user,pid,etime,stat,args --sort=start_time --no-headers | awk '$1!="root"' | tail -20
+```
+
+판단 기준과 지난 측정은 [disk-contention.md](disk-contention.md).
+
+## 비상
+
+| 상황 | 조치 |
+|---|---|
+| 러너 본체 공용본 손상 의심 | `chmod -R u+w _pkg/tree-<ver> && rm -rf _pkg/tree-<ver>` → 다음 교체 때 재생성 |
+| 고아 job 컨테이너가 남음 | 6시간 뒤 다음 교체 때 자동 삭제. 급하면 이름이 `<32hex>_` 인 것만 `docker rm -f` |
+| 슬롯이 등록 실패 반복 | `journalctl --user -u github-litbig-jit@N` 에서 `JIT 발급 실패` 확인 → `gh auth status`, rate limit |
+| offline 등록이 쌓임 | 다음 교체 때 이 슬롯 접두사 것만 자동 삭제 |

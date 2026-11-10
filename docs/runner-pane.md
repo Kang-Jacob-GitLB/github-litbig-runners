@@ -1,0 +1,53 @@
+# runner-pane mod
+
+Claude Code 의 flightdeck 우측 패널 **안**, flightdeck 카드 아래에 Z840C 러너 상태 카드 2장을 그린다.
+별도 탭(pane)은 만들지 않는다 — 예전 버전이 연 `runners` pane 이 남아 있으면 시작 시 닫는다.
+
+## 파일
+
+| 파일 | 역할 |
+|---|---|
+| `.claude-plugin/marketplace.json` (저장소 루트) | 로컬 마켓플레이스 `litbig-runners`, `source: ./mods/runner-pane` |
+| `mods/runner-pane/.claude-plugin/plugin.json` | 이름·버전·`types` |
+| `mods/runner-pane/hooks/register.tsx` | 수집(`refresh`)·그리기(`cards`)·훅 등록 |
+| `mods/runner-pane/types/index.d.ts` | `Slot`·`Snapshot` 타입, `PluginState['runner-pane'].snap` |
+| `mods/runner-pane/tests/pane.test.tsx` | 가짜 명령 출력으로 카드 내용·색 검사 |
+
+## 수집 (10초마다, `$.process.run`)
+
+| 명령 | 얻는 것 |
+|---|---|
+| `systemctl --user is-active github-litbig-jit@1..4` | 슬롯 유닛 상태 |
+| `docker ps --format` | `gh-runner-N` 생존, job 컨테이너(`<32hex>_…`)·가동 시간 |
+| `journalctl --user -u 'github-litbig-jit@*' --since -24h -o json` | 진행 중 job·시작 시각·직전 결과 |
+| `tail -n 1 /var/tmp/iolog-jacob/lat-<날짜>.log` | sdd/sde util·await, /home3 probe |
+| `gh api orgs/litbig-git/actions/runners` (6틱=60초마다) | GitHub online/busy |
+
+디스크 값은 iolat 가 부하 순간에만 줄을 남기므로 오래된 값일 수 있고, 카드에 age 를 함께 표시한다.
+
+## 카드
+
+- **runners · Z840C**: busy 수, 슬롯 게이지, 슬롯별 행(● running / ○ idle / ✖ down, 경과 시간, ✓/✗ 직전 결과).
+- **host · disk · github**: sdd/sde 10칸 게이지, probe 지연, GitHub online/busy, job 컨테이너 수, 6시간 넘은 stale 컨테이너.
+- 색은 flightdeck 테마 키(`claude`·`success`·`warning`·`error`·`inactive`·`subtle`·`text`)를 쓴다.
+
+## 훅 순서 (중요)
+
+flightdeck 의 `ui.render`(Pane, requestId `flightdeck`) 훅은 `next` 를 부르지 않는다. 그래서 runner-pane 이
+**바깥**(먼저)에 걸려 `await next(e)` 로 flightdeck 그림을 받아 그 아래에 붙여야 한다.
+
+- user 계층 안의 순서는 문서화돼 있지 않지만, 실측으로 `~/.claude/settings.json` 의 `enabledPlugins`
+  **키 순서**를 따랐다. `runner-pane@litbig-runners` 를 flightdeck 보다 앞에 둔다.
+- project scope 설치로는 바깥에 걸리지 않았다 → user scope 로 설치.
+- gist `/download` 로 settings 를 덮으면 순서·항목이 바뀔 수 있다. 카드가 사라지면 여기부터 본다.
+- 이 저장소 밖에서 연 세션에서는 `session.root()` 검사로 수집·그리기를 하지 않고 flightdeck 을 그대로 통과시킨다.
+
+## 개발
+
+```bash
+claude plugin validate mods/runner-pane   # author·icon 경고 2개는 무시 가능
+claude plugin test mods/runner-pane       # 2 tests
+# 편집 후 Claude Code 에서 /reload-plugins — 폴더 마켓플레이스라 재설치 불필요
+```
+
+tsc 검사는 `mods/runner-pane/.claude-plugin/types/`(엔진이 생성, git 무시)의 tsconfig 를 쓴다.

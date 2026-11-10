@@ -1,0 +1,76 @@
+# 러너 구조 상세
+
+## 연혁
+
+| 날짜 | 변경 |
+|---|---|
+| 2026-11-05 | systemd 상시 러너(`1/`~`4/`, CPUAffinity 고정)에서 Docker 1회용 JIT 4슬롯으로 전환. 옛 unit 은 `_backup/legacy-units-*.tgz` |
+| 2026-11-06 | s3000abr QG·Build 를 Z840C(`ubuntu-z840c-litbig`)로 이전. Z840B 러너 4대 org 에서 삭제 |
+| 2026-11-10 | 슬롯 시작 때 고아 job 컨테이너·네트워크 정리 추가 (`f950102`) |
+| 2026-11-10 | 러너 본체를 공용본 하드링크로 전환 (`956ce29`) |
+
+## 왜 Docker 1회용인가
+
+- 요구: job 마다 hosted runner 처럼 깨끗한 환경, 러너당 코어 고정 없이 16코어 분량 제한.
+- sudo 없음 + cgroup v1/systemd 237 이라 user unit 의 CPUQuota 가 안 먹는다 → Docker `--cpus` 로 해결.
+- 오토스케일은 하지 않는다(최대 4 슬롯 고정, 사용자 결정).
+
+## slot.sh 루프
+
+```
+docker rm -f gh-runner-N            # 이전 잔여 러너 컨테이너
+loop:
+  docker·이미지 준비 대기
+  cleanup_offline                   # gh api: 이 슬롯 접두사의 offline 등록만 DELETE
+  cleanup_orphans                   # 6h 넘은 <32hex>_* 컨테이너, github_network_* 삭제
+  update_pkg                        # 1시간 1회 actions/runner 최신 릴리스 확인 → _pkg/runner.tar.gz
+  docker run --rm -u 0 ... rm -rf /jit/N   # job 컨테이너가 root 로 남긴 파일까지 삭제
+  link_tree                         # _pkg/tree-<ver> → jit/N 하드링크
+  generate-jitconfig (env 로 전달, ps 노출 방지)
+  docker run --rm --name gh-runner-N ... $SLOT/run.sh   # job 1건
+  20초 미만 종료면 30초 쉼(등록 폭주 방지)
+```
+
+SIGTERM 은 slot.sh 만 받고(`KillMode=process`), `docker stop -t 300`(SIGINT)으로 진행 중 job 정리를 기다린다.
+
+## 러너 컨테이너 옵션과 이유
+
+| 옵션 | 이유 |
+|---|---|
+| `--cpus=16 --cpu-shares=256 --memory=24g` | 코어 고정 없이 16코어 분량, 경합 시 사용자 프로세스에 양보 |
+| `--cgroup-parent=/gh-runners` | 러너가 `/proc/1/cgroup` 의 `:/docker/` 를 보면 컨테이너 안이라 판단해 `container:` job 을 거부 |
+| `-v /var/run/docker.sock` + `--group-add docker` | `container:` job·services 를 형제 컨테이너로 띄움 |
+| 슬롯·ccache·wrap·toolcache·mesoncache 를 **같은 절대경로**로 마운트 | 형제 컨테이너가 받는 `_work`·externals 경로가 호스트에서도 유효해야 함 |
+| `_sdk` → `/opt/sdk` | 공용 SDK 저장소(처음 쓰는 job 이 채움) |
+| `PATH` 앞에 `wrap/` | `docker create/run` 에 같은 제한·마운트를 자동으로 붙임 |
+| `OMP_NUM_THREADS=16 NPROCS=16` | 빌드 병렬도를 16으로 |
+
+`wrap/docker` 는 job 컨테이너(`container:`/`services:`)와 step 안의 `docker run` 에 같은 제한을 붙인다.
+`_mesoncache` 는 job 컨테이너에 붙이지 않는다 — root 로 도는 job 컨테이너가 0600 으로 저장한 파일을
+uid 1004 러너 빌드가 못 읽는다(2026-11-05 실측).
+
+docker.sock 공유 때문에 job 이 `docker run` 을 래퍼 없이 절대경로로 부르면 제한을 우회할 수 있다
+(B4000 RunContainer.sh 사례: `--cpus=20`·메모리 무제한·privileged·`-j37`).
+
+## 러너 본체 공유 (하드링크)
+
+- 버전마다 `_pkg/tree-<ver>/` 에 한 번 풀고 파일을 `a-w` 로 둔다. 슬롯에는 `cp -al` 로 깐다.
+- 이전: 교체마다 218MB 압축 → 683MB·9,400 파일을 sdd 에 씀(하루 70회 ≈ 48GB). 이후: 0.2초, 데이터 쓰기 없음.
+- 같은 파일시스템(/home3)이어야 하드링크가 된다 — 공용본을 다른 디스크로 옮기면 깨진다.
+- 쓰기 금지라 `run.sh` 의 `cp -f run-helper.sh.template run-helper.sh` 같은 덮어쓰기는 링크를 끊고 새 파일을 만든다.
+- 막지 못하는 것: 권한을 되돌려 고치거나(uid 1004), 러너 컨테이너 `runner` 사용자의 sudo 로 root 쓰기를 하면 공용본이 바뀐다.
+  공용본이 의심되면 `_pkg/tree-<ver>` 를 지우면 다음 교체 때 다시 푼다.
+- 버전이 바뀌면 새 tree 를 만들고 옛 tree 를 지운다. 아직 옛 버전으로 도는 슬롯은 링크라 파일이 남는다.
+- 확인: `stat -c %h jit/1/bin/Runner.Listener` → 슬롯 4개 + 공용본 = 5.
+
+## 고아 job 컨테이너 정리
+
+job 이 취소되면 러너가 job 컨테이너(`<32hex>_<이미지>_<6자리>`)와 `github_network_*` 를 못 지우고 끝날 때가 있다
+(2026-11-09 s3000abr「정적 분석」Canceled → 26시간 잔존). 1회용 러너라 챙길 주인이 없으므로 slot.sh 가
+**6시간**(GitHub job 최대 시간) 넘은 것만 지운다. 사람이 이름 붙인 컨테이너(`eyel-b4000amr-pr01-image_qgimg` 등)는
+이름 형식이 달라 대상이 아니고, 네트워크는 비어 있을 때만 지워진다.
+
+## GitHub API 사용량
+
+계정 토큰 한도 5,000/시간. slot.sh 교체 1회당 2~3회(offline 정리·JIT 발급), 패키지 확인 1회/시간,
+runner-pane 60회/시간/세션. 한도 초과 시 JIT 발급이 실패해 슬롯이 30초씩 쉰다 — 패널 주기를 짧게 하지 않는다.

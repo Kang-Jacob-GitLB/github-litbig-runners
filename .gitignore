@@ -2,6 +2,8 @@
 # 절대 추적 금지: jit/·1~4/(runner 작업폴더·.credentials·.runner·.env), _ccache*·_sdk·_toolcache·_mesoncache(캐시), _pkg·_backup(바이너리)
 /*
 !/.gitignore
+!/CLAUDE.md
+!/docs/
 !/_container/
 /_container/*.log
 !/iolog/
