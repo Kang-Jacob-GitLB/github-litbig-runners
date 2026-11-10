@@ -20,14 +20,16 @@ Claude Code 의 flightdeck 우측 패널 **안**, flightdeck 카드 아래에 Z8
 | `systemctl --user is-active github-litbig-jit@1..4` | 슬롯 유닛 상태 |
 | `docker ps --format` | `gh-runner-N` 생존, job 컨테이너(`<32hex>_…`)·가동 시간 |
 | `journalctl --user -u 'github-litbig-jit@*' -o json` (처음 `--since -7d`, 이후 `--after-cursor`) | 진행 중 job·시작 시각·직전 결과·GitHub 연결 상태 |
-| `tail -n 1 /var/tmp/iolog-jacob/lat-<날짜>.log` | sdd/sde util·await, /home3 probe |
+| `$.fs.read('/proc/diskstats')` (빈 값이면 `cat`) | sdd/sde 사용률·평균 응답 — 1초 전 표본과의 차이로 직접 계산(iolat 와 같은 식) |
+| `tail -n 1 /var/tmp/iolog-jacob/lat-<날짜>.log` | /home3 4KB probe 지연(iolat 만 잼). 첫 틱엔 사용률도 여기서 |
 
 한 틱 비용은 약 70ms(docker ps 43 · systemctl 12 · journal 증분 9 · tail 5). 앞 틱이 안 끝났으면 건너뛴다.
 GitHub online 은 API 대신 journal 의 러너 출력으로 판단한다: `Listening for Jobs`/`Running job` → online,
 job 완료·`Exiting runner`·`대기 시작`·`Connected to GitHub` → 교체 중, `JIT 발급 실패` 등 → 오류.
 (러너 프로세스는 살았는데 GitHub 연결만 끊긴 경우나 org 에서 등록이 지워진 경우는 잡지 못한다.)
 
-디스크 값은 iolat 가 부하 순간에만 줄을 남기므로 오래된 값일 수 있고, 카드에 age 를 함께 표시한다.
+디스크 막대는 항상 지금 값이다. probe 는 iolat 가 부하 순간에만 줄을 남기므로 70초 넘게 새 줄이 없으면 감춘다.
+헤더의 `Ns ago` 는 수집이 3초 넘게 밀릴 때만 나온다.
 
 ## 카드
 
@@ -50,7 +52,7 @@ flightdeck 의 `ui.render`(Pane, requestId `flightdeck`) 훅은 `next` 를 부�
 
 ```bash
 claude plugin validate mods/runner-pane   # author·icon 경고 2개는 무시 가능
-claude plugin test mods/runner-pane       # 3 tests
+claude plugin test mods/runner-pane       # 4 tests
 # 편집 후 Claude Code 에서 /reload-plugins — 폴더 마켓플레이스라 재설치 불필요
 ```
 

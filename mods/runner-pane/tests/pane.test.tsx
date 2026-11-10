@@ -1,4 +1,4 @@
-import { expect, test } from 'claude-code/testing'
+import { expect, mock, test } from 'claude-code/testing'
 
 // 실제 명령 출력과 같은 모양의 가짜 출력 — 엔진 대신 process.run 에 답한다.
 const NOW = Date.parse('2026-11-10T11:40:00+09:00')
@@ -119,5 +119,30 @@ test('job 이 끝나고 새 러너가 아직 GitHub 에 안 붙었으면 교체 
   expect((await ui.find({ type: 'Text', text: /1 교체 중/ }))?.text).toContain('1 교체 중')
   expect((await ui.find({ type: 'Text', text: /^ · 1 오류$/ }))?.props.color).toBe('error')
   expect(argv0.includes('gh')).toBe(false)
+  await ui.unmount()
+})
+
+test('디스크 막대는 /proc/diskstats 를 1초 간격으로 직접 재서 그린다', async ($, on) => {
+  // 1초 동안 sdd io_ticks 600ms(60%) 증가·IO 10건에 응답 합 120ms(평균 12ms), sde 는 변화 없음(0%)
+  const ds = (busy: number, ios: number, ticks: number) =>
+    `   8      48 sdd ${ios} 0 0 ${ticks} 0 0 0 0 0 ${busy} 0\n   8      64 sde 5 0 0 10 0 0 0 0 0 1000 0\n`
+  const samples = [ds(10_000, 100, 1_000), ds(10_600, 110, 1_120)]
+  const clock = mock.clock(on, { now: NOW })
+  on('ui.panes', () => ({ value: [] }))
+  on('session.root', () => ({ value: '/home3/jacob/github-litbig-runners' }))
+  on('fs.read', () => ({ value: samples.shift() ?? '' }))
+  on('process.run', (_, e) => ({ value: { exitCode: 0, stdout: e.argv[0] === 'tail' ? '' : OUT[e.argv[0] ?? ''] ?? '', stderr: '' } }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  on('ui.render', ($, e) => {
+    const { Text } = $.ui.resolve(e)
+    return <Text>FLIGHTDECK-ORIGINAL</Text>
+  })
+  await $.session.start({ cwd: '/home3/jacob/github-litbig-runners', surface: 'terminal', isInteractive: true })
+  await clock.settle()
+  await clock.advance(1_000)
+  const ui = await $.ui.mount(FD)
+  expect((await ui.find({ type: 'Text', text: /^60%$/ }))?.text).toBe('60%')
+  expect((await ui.find({ type: 'Text', text: /12ms/ }))?.text).toContain('12ms')
+  expect((await ui.find({ type: 'Text', text: /^0%$/ }))?.text).toBe('0%')
   await ui.unmount()
 })

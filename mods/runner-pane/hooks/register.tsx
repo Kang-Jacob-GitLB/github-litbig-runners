@@ -5,7 +5,7 @@ import type { Slot, Snapshot } from '../types'
 
 // Z840C JIT 러너 패널 — 이 저장소(github-litbig-runners)에서만 project scope 로 켠다.
 // 자기 pane(탭)을 따로 열지 않고 flightdeck pane 안, 그 카드들 아래에 이어 그린다(같은 카드 디자인·테마 색).
-// 1초마다 로컬 명령(systemctl·docker·journalctl·lat 로그)만 읽는다. GitHub API 는 부르지 않는다 —
+// 1초마다 로컬 명령(systemctl·docker·journalctl·lat 로그)과 /proc/diskstats 만 읽는다. GitHub API 는 부르지 않는다 —
 // 러너가 GitHub 에 붙어 있는지는 journal 의 러너 출력(Listening for Jobs·Running job)으로 판단한다.
 // journal 은 처음 한 번만 7일을 읽고(주말 내내 대기한 러너의 Listening 줄까지 잡으려고) 이후엔 커서 뒤 새 줄만 읽는다. 모두 읽기 전용이다.
 
@@ -33,7 +33,7 @@ const C = {
   text: 'text',
 } as const
 
-const snap = atom({ plugin: 'runner-pane', key: 'snap' } as const, null, { shape: 'snap-3' })
+const snap = atom({ plugin: 'runner-pane', key: 'snap' } as const, null, { shape: 'snap-4' })
 
 type JobState = Pick<Slot, 'job' | 'since' | 'lastJob' | 'lastResult' | 'link'>
 // journal 을 이어 읽기 위한 상태 — 모듈 변수라 reload 하면 처음(7일)부터 다시 읽는다
@@ -112,6 +112,36 @@ function upMs(status: string) {
   return k * unit
 }
 
+// /proc/diskstats 로 sdd·sde 의 지금 사용률·평균 응답을 직접 계산한다(iolat 와 같은 식).
+// 커널 메모리 값이라 디스크를 건드리지 않는다. 1초 전 표본과의 차이로 계산하므로 첫 틱엔 값이 없다.
+type DiskSample = { at: number; ios: number; ticks: number; busy: number }
+let prevDisk = new Map<string, DiskSample>()
+function liveDisk(text: string, at: number): Snapshot['live'] {
+  const now = new Map<string, DiskSample>()
+  for (const line of text.split('\n')) {
+    const f = line.trim().split(/\s+/)
+    const name = f[2]
+    if (name !== 'sdd' && name !== 'sde') continue
+    // 3 reads · 6 rticks · 7 writes · 10 wticks · 12 io_ticks(ms) — 0부터 센 열 번호
+    const n = (i: number) => Number(f[i] ?? 0)
+    now.set(name, { at, ios: n(3) + n(7), ticks: n(6) + n(10), busy: n(12) })
+  }
+  const one = (dev: string) => {
+    const a = prevDisk.get(dev)
+    const b = now.get(dev)
+    if (!a || !b || b.at <= a.at) return null
+    const dt = b.at - a.at
+    const dio = b.ios - a.ios
+    return {
+      util: Math.min(100, Math.round(((b.busy - a.busy) / dt) * 100)),
+      await: dio > 0 ? Math.round((b.ticks - a.ticks) / dio) : 0,
+    }
+  }
+  const out = { sdd: one('sdd'), sde: one('sde') }
+  if (now.size) prevDisk = now
+  return out.sdd || out.sde ? out : null
+}
+
 // lat 로그 한 줄 → 디스크 값. E 줄은 그 초, M 줄은 그 분의 최댓값이다.
 function parseLat(line: string, at: number): Snapshot['disk'] {
   const t = /^[EM] (\d\d):(\d\d):(\d\d)/.exec(line)
@@ -144,6 +174,9 @@ async function refresh($: EngineInterface) {
         ...(cursor ? [`--after-cursor=${cursor}`] : ['--since', '-7d'])]),
       run($, ['tail', '-n', '1', `${LAT_DIR}/lat-${new Date(at).toLocaleDateString('sv-SE')}.log`]),
     ])
+    // /proc 파일은 크기가 0 으로 보여 fs.read 가 빈 값을 줄 수 있다 — 그러면 cat 으로 읽는다
+    const fsText = await $.fs.read('/proc/diskstats').catch(() => '')
+    const stats = (typeof fsText === 'string' && fsText) || (await run($, ['cat', '/proc/diskstats'])) || ''
     const unitLines = (units ?? '').trim().split('\n')
     const ctrs = (ps ?? '').trim().split('\n').filter(Boolean).map(l => {
       const [name = '', status = ''] = l.split('\t')
@@ -170,6 +203,7 @@ async function refresh($: EngineInterface) {
       slots,
       jobCtrs,
       disk: parseLat((lat ?? '').trim(), at),
+      live: liveDisk(stats, at),
       error: null,
     }))
   } catch (err) {
@@ -201,6 +235,7 @@ export const register: Register = on => {
     // 탭을 따로 두지 않는다 — 예전 버전이 연 단독 pane(runners)이 남아 있으면 닫는다
     if ((await $.ui.panes()).some(p => p.id === OLD_PANE)) await $.ui.close({ id: OLD_PANE })
     cursor = null
+    prevDisk = new Map()
     void refresh($)
     $.clock.every(TICK_MS, () => void refresh($))
     return next(e)
@@ -287,10 +322,13 @@ async function cards($: EngineInterface, e: RenderEvent, w: number) {
   )
 
   // ---- host: 디스크 · GitHub 등록 · job 컨테이너
-  // lat 로그는 조용하면 1분에 한 줄(M)만 쓴다 — 70초 넘게 새 줄이 없으면 조용한 것
+  // 사용률은 /proc/diskstats 로 직접 잰 값(live)을 쓰고, 아직 없을 때(첫 틱)만 lat 로그 값을 쓴다.
+  // lat 로그는 조용하면 1분에 한 줄(M)만 쓴다 — 70초 넘게 새 줄이 없으면 조용한 것(probe 표시에만 쓴다)
   const quiet = !s.disk || s.disk.age > 70
+  const live = s.live !== null
   const diskRow = (name: string, mount: string, v: { util: number; await: number } | null) => {
-    const pct = quiet || !v ? 0 : v.util
+    const off = !live && quiet
+    const pct = off || !v ? 0 : v.util
     const g = gauge(pct, 10)
     const hot = pct >= 90
     return (
@@ -301,12 +339,12 @@ async function cards($: EngineInterface, e: RenderEvent, w: number) {
         <Text color={hot ? C.warn : pct >= 50 ? C.amber : C.ok}>{g.on}</Text>
         <Text color={C.faint}>{g.off}</Text>
         <Box width={5} flexShrink={0} justifyContent="flex-end">
-          <Text bold={hot}>{quiet ? '—' : `${pct}%`}</Text>
+          <Text bold={hot}>{off ? '—' : `${pct}%`}</Text>
         </Box>
         <Box flexGrow={1} marginLeft={1}>
           <Text color={C.dim} wrap="truncate">
             {mount}
-            {!quiet && v && v.await > 0 ? ` · ${v.await}ms` : ''}
+            {!off && v && v.await > 0 ? ` · ${v.await}ms` : ''}
           </Text>
         </Box>
       </Box>
@@ -331,8 +369,8 @@ async function cards($: EngineInterface, e: RenderEvent, w: number) {
           </Box>
         )}
       </Box>
-      {diskRow('sdd', '/home3 runner', s.disk?.sdd ?? null)}
-      {diskRow('sde', '/home4 docker', s.disk?.sde ?? null)}
+      {diskRow('sdd', '/home3 runner', live ? s.live?.sdd ?? null : s.disk?.sdd ?? null)}
+      {diskRow('sde', '/home4 docker', live ? s.live?.sde ?? null : s.disk?.sde ?? null)}
       {probe !== null && (
         <Text>
           <Text color={C.dim}>probe </Text>

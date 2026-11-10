@@ -28,6 +28,11 @@ export type Snapshot = {
     sde: { util: number; await: number } | null
     probe: number | null
   } | null
+  // /proc/diskstats 로 1초 간격 직접 잰 값(첫 틱엔 null) — 막대·응답은 이것을 우선한다
+  live: {
+    sdd: { util: number; await: number } | null
+    sde: { util: number; await: number } | null
+  } | null
   error: string | null
 }
 
