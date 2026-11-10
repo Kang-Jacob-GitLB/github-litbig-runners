@@ -1,0 +1,12 @@
+[Unit]
+Description=I/O 부하 기록 (10초 간격, /var/tmp/iolog-jacob)
+
+[Service]
+ExecStart=/home3/jacob/iolog/iolog.sh
+Restart=always
+RestartSec=5
+Nice=10
+IOSchedulingClass=idle
+
+[Install]
+WantedBy=default.target

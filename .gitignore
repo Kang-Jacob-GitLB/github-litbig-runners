@@ -7,3 +7,6 @@
 !/_diag/
 /_diag/*
 !/_diag/rec.sh
+!/iolog/
+/iolog/probe.bin
+/iolog/__pycache__/
