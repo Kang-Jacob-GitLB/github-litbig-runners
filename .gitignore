@@ -4,9 +4,6 @@
 !/.gitignore
 !/_container/
 /_container/*.log
-!/_diag/
-/_diag/*
-!/_diag/rec.sh
 !/iolog/
 /iolog/probe.bin
 /iolog/__pycache__/
