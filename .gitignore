@@ -7,3 +7,6 @@
 !/iolog/
 /iolog/probe.bin
 /iolog/__pycache__/
+!/.claude-plugin/
+!/mods/
+/mods/*/.claude-plugin/types/

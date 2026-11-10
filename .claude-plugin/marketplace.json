@@ -1,0 +1,11 @@
+{
+  "name": "litbig-runners",
+  "owner": { "name": "Kang-Jacob-GitLB" },
+  "plugins": [
+    {
+      "name": "runner-pane",
+      "source": "./mods/runner-pane",
+      "description": "Z840C JIT 러너 슬롯·GitHub 등록·디스크 부하를 우측 패널에 보여 준다"
+    }
+  ]
+}

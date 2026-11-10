@@ -1,0 +1,6 @@
+{
+  "name": "runner-pane",
+  "version": "0.1.0",
+  "description": "Z840C JIT 러너 슬롯·GitHub 등록·디스크 부하를 우측 패널에 보여 준다",
+  "types": "./types/index.d.ts"
+}

@@ -1,0 +1,41 @@
+// 슬롯 하나의 상태 — systemd 유닛·러너 컨테이너·journal 의 마지막 job 줄을 합친 것
+export type Slot = {
+  n: number
+  // systemctl --user is-active 결과(active, activating, failed, inactive …)
+  unit: string
+  // gh-runner-N 컨테이너가 떠 있는가
+  container: boolean
+  // 진행 중 job 이름 — 마지막 "Running job" 뒤에 "completed" 가 없을 때만
+  job: string | null
+  // job 시작 시각(epoch ms)
+  since: number | null
+  // 마지막으로 끝난 job 과 결과
+  lastJob: string | null
+  lastResult: string | null
+}
+
+// GitHub 쪽 등록 상태(60초마다)
+export type Remote = { name: string; status: string; busy: boolean }
+
+export type Snapshot = {
+  at: number
+  slots: Slot[]
+  // 러너 컨테이너가 띄운 job 컨테이너(형제). 오래 남으면 고아다
+  jobCtrs: { name: string; status: string }[]
+  remote: Remote[] | null
+  remoteAt: number | null
+  // lat 로그 마지막 줄 — 몇 초 전 것인지와 디스크별 사용률(%)·평균 응답(ms), /home3 4KB 읽기(ms)
+  disk: {
+    age: number
+    sdd: { util: number; await: number } | null
+    sde: { util: number; await: number } | null
+    probe: number | null
+  } | null
+  error: string | null
+}
+
+declare module 'claude-code' {
+  interface PluginState {
+    'runner-pane': { snap: Shaped<Snapshot | null> }
+  }
+}
