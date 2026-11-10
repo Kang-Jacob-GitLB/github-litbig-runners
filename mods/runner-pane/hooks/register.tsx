@@ -501,10 +501,10 @@ async function cards($: EngineInterface, e: RenderEvent, w: number) {
   const live = s.live !== null
   // 그룹 색 — CI 는 러너 카드의 running 과 같은 색
   const WHO: { key: keyof Share; label: string; color: string }[] = [
-    { key: 'ci', label: 'CI', color: C.main },
-    { key: 'people', label: '사람', color: C.agent },
-    { key: 'system', label: '시스템', color: C.amber },
-    { key: 'unknown', label: '불명', color: C.faint },
+    { key: 'ci', label: 'ci', color: C.main },
+    { key: 'people', label: 'user', color: C.agent },
+    { key: 'system', label: 'system', color: C.amber },
+    { key: 'unknown', label: 'unknown', color: C.faint },
   ]
   const diskRow = (name: string, mount: string, v: { util: number; await: number } | null, sh: Share | null) => {
     const off = !live && quiet
