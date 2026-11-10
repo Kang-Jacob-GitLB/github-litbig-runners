@@ -12,6 +12,8 @@ export type Slot = {
   // 마지막으로 끝난 job 과 결과
   lastJob: string | null
   lastResult: string | null
+  // 진행 중 job 의 저장소 이름 — jit/N/_work/<저장소>/ 폴더에서(job 시작 직후엔 아직 null 일 수 있다)
+  repo: string | null
   // GitHub 연결 상태 — journal 의 러너 출력으로 판단(online: 대기·실행 중, starting: 교체 중, error, offline: 기록 없음)
   link: 'online' | 'starting' | 'error' | 'offline'
 }

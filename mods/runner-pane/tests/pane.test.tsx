@@ -44,6 +44,12 @@ const FD = {
 async function start($: Parameters<Parameters<typeof test>[1]>[0], on: Parameters<Parameters<typeof test>[1]>[1]) {
   on('ui.panes', () => ({ value: [] }))
   on('session.root', () => ({ value: '/home3/jacob/github-litbig-runners' }))
+  // 슬롯 1 은 s3000abr job 을 실행 중 — 작업 폴더에 저장소 폴더가 생겨 있다
+  on('fs.list', (_, e) => ({
+    value: e.path.endsWith('/jit/1/_work')
+      ? [{ name: '_temp', kind: 'dir', size: 0, mtimeMs: 0, isLink: false }, { name: 's3000abr', kind: 'dir', size: 0, mtimeMs: 0, isLink: false }]
+      : [],
+  }))
   on('ui.toast', () => ({ value: undefined }))
   on('ui.log', () => ({ value: undefined }))
   on('clock.now', () => ({ value: NOW }))
@@ -65,6 +71,8 @@ test('flightdeck pane 아래에 runner 카드가 붙고, flightdeck 원본은 �
   expect((await ui.find({ type: 'Text', text: /runners · Z840C/ }))?.text).toContain('runners · Z840C')
   // 슬롯: 1 진행 중(5m), 2 성공 후 대기, 3 실패 후 대기, 4 failed(컨테이너 없음)
   expect((await ui.find({ type: 'Text', text: /^build \/ build$/ }))?.text).toBe('build / build')
+  // 진행 중 job 앞에 저장소 이름
+  expect((await ui.find({ type: 'Text', text: /^s3000abr $/ }))?.props.color).toBe('suggestion')
   expect((await ui.find({ type: 'Text', text: /^5m00s$/ }))?.text).toBe('5m00s')
   expect((await ui.find({ type: 'Text', text: /failed · no ctr/ }))?.text).toBe('failed · no ctr')
   expect((await ui.find({ type: 'Text', text: /^✗$/ }))?.props.color).toBe('error')

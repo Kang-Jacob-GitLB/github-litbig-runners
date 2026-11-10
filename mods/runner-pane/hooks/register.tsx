@@ -39,6 +39,8 @@ type JobState = Pick<Slot, 'job' | 'since' | 'lastJob' | 'lastResult' | 'link'>
 // journal 을 이어 읽기 위한 상태 — 모듈 변수라 reload 하면 처음(7일)부터 다시 읽는다
 let cursor: string | null = null
 let jobState = new Map<number, JobState>()
+// 슬롯·job 시작 시각 → 저장소 이름(진행 중 job 만, 끝난 job 은 지운다)
+const repoOf = new Map<string, string>()
 // 앞 갱신이 아직 안 끝났으면(부하로 명령이 느릴 때) 이번 틱은 건너뛴다
 let inFlight = false
 const freshState = () => new Map(SLOTS.map(n => [n, { job: null, since: null, lastJob: null, lastResult: null, link: 'offline' } as JobState]))
@@ -194,7 +196,23 @@ async function refresh($: EngineInterface) {
       unit: unitLines[i] || 'unknown',
       container: ctrs.some(c => c.name === `gh-runner-${n}`),
       ...(jobState.get(n) ?? { job: null, since: null, lastJob: null, lastResult: null, link: 'offline' as const }),
+      repo: null,
     }))
+    // 진행 중 job 의 저장소 이름 — 러너가 job 을 시작하면 jit/N/_work/<저장소>/ 를 만든다.
+    // 슬롯은 job 1건마다 비워지므로 _ 로 시작하지 않는 폴더가 곧 지금 job 의 저장소다.
+    // job 시작 직후엔 폴더가 아직 없을 수 있어, 찾을 때까지 매 틱 다시 본다(찾으면 그 job 동안 기억).
+    for (const x of slots) {
+      if (!x.job || !x.since) continue
+      const key = `${x.n}:${x.since}`
+      if (!repoOf.has(key)) {
+        const ents = await $.fs.list(`${REPO}/jit/${x.n}/_work`).catch(() => [])
+        const dir = ents.find(e => e.kind === 'dir' && !e.name.startsWith('_'))
+        if (dir) repoOf.set(key, dir.name)
+      }
+      x.repo = repoOf.get(key) ?? null
+    }
+    const live = new Set(slots.filter(x => x.job && x.since).map(x => `${x.n}:${x.since}`))
+    for (const k of repoOf.keys()) if (!live.has(k)) repoOf.delete(k)
     // job 컨테이너 = Actions 가 만드는 <32hex>_<image>_<6hex> 이름
     const jobCtrs = ctrs.filter(c => /^[0-9a-f]{32}_/.test(c.name))
 
@@ -286,8 +304,9 @@ async function cards($: EngineInterface, e: RenderEvent, w: number) {
           </Text>
         </Box>
         <Box flexGrow={1}>
-          <Text color={x.job ? C.text : C.dim} wrap="truncate">
-            {label}
+          <Text wrap="truncate">
+            {ok && x.job && x.repo && <Text color={C.agent}>{x.repo} </Text>}
+            <Text color={x.job ? C.text : C.dim}>{label}</Text>
           </Text>
         </Box>
         <Box flexShrink={0} marginLeft={1}>

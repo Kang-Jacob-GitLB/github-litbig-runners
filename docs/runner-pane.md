@@ -34,6 +34,8 @@ job 완료·`Exiting runner`·`대기 시작`·`Connected to GitHub` → 교체 
 ## 카드
 
 - **runners · Z840C**: busy 수, 슬롯 게이지, 슬롯별 행(● running / ○ idle / ✖ down, 경과 시간, ✓/✗ 직전 결과).
+  실행 중 행은 `저장소 job이름`(예: `s3000abr 정적 분석`) — 저장소는 `jit/N/_work/` 아래 `_` 로 시작하지 않는 폴더 이름
+  (러너가 job 시작 때 만든다. 슬롯은 job 마다 비워지므로 그 폴더가 곧 지금 job 의 저장소). job 이름은 journal 의 `Running job:` 그대로.
 - **host · disk · github**: sdd/sde 10칸 게이지, probe 지연, `N/4 online · 교체 중 · 오류`, job 컨테이너 수, 6시간 넘은 stale 컨테이너.
 - 색은 flightdeck 테마 키(`claude`·`success`·`warning`·`error`·`inactive`·`subtle`·`text`)를 쓴다.
 
