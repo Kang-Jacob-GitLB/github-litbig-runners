@@ -526,10 +526,9 @@ async function cards($: EngineInterface, e: RenderEvent, w: number) {
       })
       WHO.forEach((w, i) => cells.push({ color: w.color, n: n[i] ?? 0 }))
     }
-    // 사용률 % 를 그룹 몫으로 나눈 숫자(0 이 아닌 것만)
-    const parts = sh && total > 0 && pct > 0
-      ? WHO.map(w => ({ ...w, pts: Math.round((pct * sh[w.key]) / total) })).filter(w => w.pts > 0)
-      : []
+    // 사용률 % 를 그룹 몫으로 나눈 숫자
+    // 줄 수·자리를 고정한다 — 네 그룹을 늘 같은 순서·같은 폭(숫자 3칸)으로, 0 은 흐리게
+    const parts = WHO.map(w => ({ ...w, pts: sh && total > 0 ? Math.round((pct * sh[w.key]) / total) : 0 }))
     return (
       <Box flexDirection="column">
         <Box>
@@ -552,20 +551,16 @@ async function cards($: EngineInterface, e: RenderEvent, w: number) {
             </Text>
           </Box>
         </Box>
-        {parts.length > 0 && (
-          <Box marginLeft={4}>
-            <Text wrap="truncate">
-              {parts.map((w, i) => (
-                <Text>
-                  {i > 0 && <Text color={C.dim}>{' · '}</Text>}
-                  <Text color={w.color}>
-                    {w.label} {w.pts}
-                  </Text>
-                </Text>
-              ))}
-            </Text>
-          </Box>
-        )}
+        <Box marginLeft={4}>
+          <Text wrap="truncate">
+            {parts.map((w, i) => (
+              <Text>
+                {i > 0 && <Text color={C.dim}>{' · '}</Text>}
+                <Text color={w.pts > 0 ? w.color : C.faint}>{`${w.label} ${String(w.pts).padStart(3)}`}</Text>
+              </Text>
+            ))}
+          </Text>
+        </Box>
       </Box>
     )
   }
@@ -579,12 +574,15 @@ async function cards($: EngineInterface, e: RenderEvent, w: number) {
       </Box>
       {diskRow('sdd', '/home3 runner', live ? s.live?.sdd ?? null : s.disk?.sdd ?? null, live ? s.share?.sdd ?? null : null)}
       {diskRow('sde', '/home4 docker', live ? s.live?.sde ?? null : s.disk?.sde ?? null, live ? s.share?.sde ?? null : null)}
-      {probe !== null && (
-        <Text>
-          <Text color={C.dim}>probe </Text>
+      {/* probe 줄도 늘 둔다 — iolat 가 조용해 값이 낡았으면 「—」 */}
+      <Text>
+        <Text color={C.dim}>probe </Text>
+        {probe !== null ? (
           <Text color={probe >= 500 ? C.warn : probe >= 100 ? C.amber : C.ok}>/home3 4KB read {probe}ms</Text>
-        </Text>
-      )}
+        ) : (
+          <Text color={C.faint}>/home3 4KB read —</Text>
+        )}
+      </Text>
     </Box>
   )
 

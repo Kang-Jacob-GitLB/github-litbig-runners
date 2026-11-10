@@ -47,7 +47,8 @@ job 완료·`Exiting runner`·`대기 시작`·`Connected to GitHub` → 교체 
   - job 시작 직후 1~2초는 폴더·로그가 아직 없어 job 이름만 보이다가 붙는다.
 - runners 카드에는 러너에 관한 것만: `slots ▮▮▯▯ 2/4 · 4/4 online · 교체 중 · 오류 · down` 한 줄, 슬롯 행, `jobs N ctr · stale`,
   6시간 넘은 고아 job 컨테이너 목록, 수집 오류. 수집이 3초 넘게 밀리면 헤더에 `Ns ago`.
-- **disk · Z840C** 카드에는 디스크만: sdd/sde 10칸 막대와 사용률·평균 응답, 그 아래 `CI 18 · 사람 6 · 불명 36`, probe 지연.
+- **disk · Z840C** 카드에는 디스크만: sdd/sde 10칸 막대와 사용률·평균 응답, 그 아래 `CI  18 · 사람   6 · 시스템   0 · 불명  36`, probe 지연.
+  줄 수와 자리는 고정이다 — 네 그룹을 늘 같은 순서·숫자 3칸으로(0 은 흐리게), probe 도 값이 낡으면 `—` 로 자리를 지킨다.
   - 막대의 켜진 칸을 1초 동안의 그룹별 IO 횟수 비율로 나눠 색칠한다(최대 나머지 방식).
     CI(`claude`) = 러너 컨테이너(`gh-runners/*`) + job 컨테이너(`docker/*` 중 이름이 `<32hex>_…`/`gh-runner-N`),
     사람(`suggestion`) = `user.slice` + 그 밖의 Docker 컨테이너, 시스템(`warning`) = `system.slice`,

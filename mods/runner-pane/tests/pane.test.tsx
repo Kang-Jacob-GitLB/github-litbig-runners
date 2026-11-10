@@ -81,8 +81,8 @@ test('flightdeck pane 아래에 runner 카드가 붙고, flightdeck 원본은 �
   expect((await ui.find({ type: 'Text', text: /^s3000abr$/ }))?.props.color).toBe('text')
   // 그 뒤에 워크플로 이름 #실행 번호(48칸 패널이라 끝이 … 으로 잘린다)
   expect((await ui.find({ type: 'Text', text: /^Build/ }))?.props.color).toBe('inactive')
-  // 저장소·job·워크플로 사이 구분 점 2개 + slots 줄의 online 앞 1개
-  expect((await ui.findAll({ type: 'Text', text: /^ · $/ })).length).toBe(3)
+  // 저장소·job·워크플로 사이 2개 + slots 줄 online 앞 1개 + 디스크 두 줄의 그룹 구분 3개씩
+  expect((await ui.findAll({ type: 'Text', text: /^ · $/ })).length).toBe(9)
   expect((await ui.find({ type: 'Text', text: /^5m00s$/ }))?.text).toBe('5m00s')
   expect((await ui.find({ type: 'Text', text: /failed · no ctr/ }))?.text).toBe('failed · no ctr')
   expect((await ui.find({ type: 'Text', text: /^✗$/ }))?.props.color).toBe('error')
@@ -239,13 +239,15 @@ test('디스크 막대를 CI·사람·불명 몫으로 나눠 색칠하고, onli
   const ui = await $.ui.mount(FD)
   expect((await ui.find({ type: 'Text', text: /^60%$/ }))?.text).toBe('60%')
   // 6칸을 30:10:60 으로 나누면 1.8·0.6·3.6 → 내림 1·0·3, 남은 2칸은 나머지 큰 순(0.8 CI, 0.6 사람·불명 중 앞) → CI 2 · 사람 1 · 불명 3
-  expect((await ui.findAll({ type: 'Text', text: /^CI 18$/ })).map(x => x.props.color)).toContain('claude')
-  expect((await ui.findAll({ type: 'Text', text: /^사람 6$/ })).map(x => x.props.color)).toContain('suggestion')
-  expect((await ui.findAll({ type: 'Text', text: /^불명 36$/ })).map(x => x.props.color)).toContain('subtle')
+  expect((await ui.findAll({ type: 'Text', text: /^CI +18$/ })).map(x => x.props.color)).toContain('claude')
+  expect((await ui.findAll({ type: 'Text', text: /^사람 +6$/ })).map(x => x.props.color)).toContain('suggestion')
+  expect((await ui.findAll({ type: 'Text', text: /^불명 +36$/ })).map(x => x.props.color)).toContain('subtle')
   const bars = (await ui.findAll({ type: 'Text', text: /^▮+$/ })).map(x => `${x.props.color}:${x.text.length}`)
   expect(bars).toContain('claude:2')
   expect(bars).toContain('suggestion:1')
   expect(bars).toContain('subtle:3')
+  // 0 인 그룹도 자리를 지킨다(흐리게)
+  expect((await ui.findAll({ type: 'Text', text: /^시스템 +0$/ })).map(x => x.props.color)).toContain('subtle')
   // online 은 runners 카드 slots 줄에
   expect((await ui.find({ type: 'Text', text: /^slots /}))?.text).toContain('online')
   await ui.unmount()
