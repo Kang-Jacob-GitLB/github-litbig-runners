@@ -81,8 +81,8 @@ test('flightdeck pane 아래에 runner 카드가 붙고, flightdeck 원본은 �
   expect((await ui.find({ type: 'Text', text: /^s3000abr$/ }))?.props.color).toBe('text')
   // 그 뒤에 워크플로 이름 #실행 번호(48칸 패널이라 끝이 … 으로 잘린다)
   expect((await ui.find({ type: 'Text', text: /^Build/ }))?.props.color).toBe('inactive')
-  // 저장소·job·워크플로 사이 2개 + slots 줄 online 앞 1개 + 디스크 두 줄의 그룹 구분 3개씩
-  expect((await ui.findAll({ type: 'Text', text: /^ · $/ })).length).toBe(9)
+  // 저장소·job·워크플로 사이 2개 + slots 줄 online 앞 1개
+  expect((await ui.findAll({ type: 'Text', text: /^ · $/ })).length).toBe(3)
   expect((await ui.find({ type: 'Text', text: /^5m00s$/ }))?.text).toBe('5m00s')
   expect((await ui.find({ type: 'Text', text: /failed · no ctr/ }))?.text).toBe('failed · no ctr')
   expect((await ui.find({ type: 'Text', text: /^✗$/ }))?.props.color).toBe('error')
@@ -238,16 +238,17 @@ test('디스크 막대를 CI·사람·불명 몫으로 나눠 색칠하고, onli
   await clock.advance(1_000)
   const ui = await $.ui.mount(FD)
   expect((await ui.find({ type: 'Text', text: /^60%$/ }))?.text).toBe('60%')
-  // 6칸을 30:10:60 으로 나누면 1.8·0.6·3.6 → 내림 1·0·3, 남은 2칸은 나머지 큰 순(0.8 CI, 0.6 사람·불명 중 앞) → CI 2 · 사람 1 · 불명 3
-  expect((await ui.findAll({ type: 'Text', text: /^ci +18%$/ })).map(x => x.props.color)).toContain('claude')
-  expect((await ui.findAll({ type: 'Text', text: /^user +6%$/ })).map(x => x.props.color)).toContain('suggestion')
-  expect((await ui.findAll({ type: 'Text', text: /^unknown +36%$/ })).map(x => x.props.color)).toContain('subtle')
+  // 막대 20칸 중 60% = 12칸을 30:10:60 으로 → 3.6·1.2·7.2 → 내림 3·1·7, 남은 1칸은 나머지 큰 ci → ci 4 · user 1 · unknown 7
   const bars = (await ui.findAll({ type: 'Text', text: /^▮+$/ })).map(x => `${x.props.color}:${x.text.length}`)
-  expect(bars).toContain('claude:2')
+  expect(bars).toContain('claude:4')
   expect(bars).toContain('suggestion:1')
-  expect(bars).toContain('subtle:3')
-  // 0 인 그룹도 자리를 지킨다(흐리게)
-  expect((await ui.findAll({ type: 'Text', text: /^system +0%$/ })).map(x => x.props.color)).toContain('subtle')
+  expect(bars).toContain('subtle:7')
+  // 색 설명 한 줄 — 같은 색 ▮ 와 이름
+  expect((await ui.findAll({ type: 'Text', text: /^ unknown$/ })).length).toBe(1)
+  // 디스크 7개가 한 줄씩
+  for (const dev of ['sda', 'sdb', 'sdc', 'sdd', 'sde', 'sdf', 'sdg']) {
+    expect((await ui.find({ type: 'Text', text: new RegExp(`^${dev}$`) }))?.text).toBe(dev)
+  }
   // online 은 runners 카드 slots 줄에
   expect((await ui.find({ type: 'Text', text: /^slots /}))?.text).toContain('online')
   await ui.unmount()

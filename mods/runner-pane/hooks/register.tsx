@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { Slot, Snapshot } from '../types'
+import type { DiskVal, Share, Slot, Snapshot } from '../types'
 
 // Z840C JIT 러너 패널 — user scope 로 설치하되(flightdeck 보다 바깥 훅이 되려고) 이 저장소에서 연 세션에서만 수집·표시한다.
 // 자기 pane(탭)을 따로 열지 않고 flightdeck pane 안, 그 카드들 아래에 이어 그린다(같은 카드 디자인·테마 색).
@@ -18,6 +18,17 @@ const REPO = '/home3/jacob/github-litbig-runners'
 let here = false
 const SLOTS = [1, 2, 3, 4]
 const LAT_DIR = '/var/tmp/iolog-jacob'
+// 표시할 디스크 — 모두 별도 물리 디스크(sdc 만 SSD). 마운트는 lsblk 기준(2026-11-10)
+const DISKS: { dev: string; mount: string }[] = [
+  { dev: 'sda', mount: '/home1' },
+  { dev: 'sdb', mount: '/home2' },
+  { dev: 'sdc', mount: '/' },
+  { dev: 'sdd', mount: '/home3' },
+  { dev: 'sde', mount: '/home4' },
+  { dev: 'sdf', mount: '/home5' },
+  { dev: 'sdg', mount: '/home6' },
+]
+const isDisk = (name: string | undefined) => DISKS.some(d => d.dev === name)
 const TICK_MS = 1_000
 const ORPHAN_MS = 6 * 3600_000 // job 컨테이너가 6시간 넘게 떠 있으면 고아로 본다
 
@@ -125,7 +136,7 @@ function liveDisk(text: string, at: number): Snapshot['live'] {
   for (const line of text.split('\n')) {
     const f = line.trim().split(/\s+/)
     const name = f[2]
-    if (name !== 'sdd' && name !== 'sde') continue
+    if (!name || !isDisk(name)) continue
     // 3 reads · 6 rticks · 7 writes · 10 wticks · 12 io_ticks(ms) — 0부터 센 열 번호
     const n = (i: number) => Number(f[i] ?? 0)
     now.set(name, { at, ios: n(3) + n(7), ticks: n(6) + n(10), busy: n(12) })
@@ -141,9 +152,13 @@ function liveDisk(text: string, at: number): Snapshot['live'] {
       await: dio > 0 ? Math.round((b.ticks - a.ticks) / dio) : 0,
     }
   }
-  const out = { sdd: one('sdd'), sde: one('sde') }
+  const out: Record<string, DiskVal> = {}
+  for (const { dev } of DISKS) {
+    const v = one(dev)
+    if (v) out[dev] = v
+  }
   if (now.size) prevDisk = now
-  return out.sdd || out.sde ? out : null
+  return Object.keys(out).length ? out : null
 }
 
 // 디스크 IO 를 누가 냈나 — cgroup v1 blkio 카운터(장치별 IO 횟수 Total)의 1초 차이로 나눈다. root 권한 불필요.
@@ -153,14 +168,13 @@ function liveDisk(text: string, at: number): Snapshot['live'] {
 //   unknown : root 자신 — 페이지 캐시를 디스크로 내리는 커널 쓰기(writeback)는 cgroup v1 이 주인을 모른다
 // 커널 메모리 값이라 디스크를 건드리지 않는다. 첫 틱(직전 표본 없음)엔 null.
 const CG = '/sys/fs/cgroup/blkio'
-type Share = { ci: number; people: number; system: number; unknown: number }
 let prevIo: Map<string, number> | null = null
 function ioShare(text: string, ctrs: { id: string; name: string }[], stats: string): Snapshot['share'] {
   // 장치 번호(maj:min) → 이름
   const devs = new Map<string, string>()
   for (const line of stats.split('\n')) {
     const f = line.trim().split(/\s+/)
-    if (f[2] === 'sdd' || f[2] === 'sde') devs.set(`${f[0]}:${f[1]}`, f[2])
+    if (f[2] && isDisk(f[2])) devs.set(`${f[0]}:${f[1]}`, f[2])
   }
   const now = new Map<string, number>()
   for (const line of text.split('\n')) {
@@ -192,7 +206,7 @@ function ioShare(text: string, ctrs: { id: string; name: string }[], stats: stri
     const sh = (out[dev] ??= { ci: 0, people: 0, system: 0, unknown: 0 })
     sh[whoOf(path)] += d
   }
-  return { sdd: out.sdd ?? null, sde: out.sde ?? null }
+  return out
 }
 
 // lat 로그 한 줄 → 디스크 값. E 줄은 그 초, M 줄은 그 분의 최댓값이다.
@@ -206,10 +220,14 @@ function parseLat(line: string, at: number): Snapshot['disk'] {
     return m ? { util: Number(m[1]), await: Number(m[2]) } : null
   }
   const p = /probe_sdd=(\d+)ms/.exec(line)
+  const devs: Record<string, DiskVal> = {}
+  for (const { dev } of DISKS) {
+    const v = one(dev)
+    if (v) devs[dev] = v
+  }
   return {
     age: Math.max(0, Math.round((at - d.getTime()) / 1000)),
-    sdd: one('sdd'),
-    sde: one('sde'),
+    devs,
     probe: p ? Number(p[1]) : null,
   }
 }
@@ -499,25 +517,27 @@ async function cards($: EngineInterface, e: RenderEvent, w: number) {
   // lat 로그는 조용하면 1분에 한 줄(M)만 쓴다 — 70초 넘게 새 줄이 없으면 조용한 것(probe 표시에만 쓴다)
   const quiet = !s.disk || s.disk.age > 70
   const live = s.live !== null
-  // 그룹 색 — CI 는 러너 카드의 running 과 같은 색
+  // 그룹 색 — ci 는 러너 카드의 running 과 같은 색
   const WHO: { key: keyof Share; label: string; color: string }[] = [
     { key: 'ci', label: 'ci', color: C.main },
     { key: 'people', label: 'user', color: C.agent },
     { key: 'system', label: 'system', color: C.amber },
     { key: 'unknown', label: 'unknown', color: C.faint },
   ]
-  const diskRow = (name: string, mount: string, v: { util: number; await: number } | null, sh: Share | null) => {
-    const off = !live && quiet
-    const pct = off || !v ? 0 : v.util
-    const g = gauge(pct, 10)
+  const BAR = 20
+  // 디스크 한 줄 — 막대 20칸(5%/칸)을 그룹별 IO 비율로 색칠, 사용률 %, 마운트·평균 응답
+  const diskRow = (dev: string, mount: string, v: DiskVal | null, sh: Share | null) => {
+    const off = !v
+    const pct = v ? v.util : 0
+    const on = Math.max(0, Math.min(BAR, Math.round((pct / 100) * BAR)))
     const hot = pct >= 90
     const total = sh ? sh.ci + sh.people + sh.system + sh.unknown : 0
-    // 켜진 칸을 그룹별 IO 비율로 나눈다(최대 나머지 방식) — 구분이 없으면 예전처럼 사용률 색 한 가지
+    // 켜진 칸을 그룹 비율로 나눈다(최대 나머지 방식). IO 기록이 없으면 user 색 대신 흐린 기본색 한 가지
     const cells: { color: string; n: number }[] = []
-    if (sh && total > 0 && g.on.length > 0) {
-      const raw = WHO.map(w => (sh[w.key] / total) * g.on.length)
+    if (sh && total > 0 && on > 0) {
+      const raw = WHO.map(w => (sh[w.key] / total) * on)
       const n = raw.map(Math.floor)
-      let left = g.on.length - n.reduce((a, b) => a + b, 0)
+      let left = on - n.reduce((a, b) => a + b, 0)
       raw.map((r, i) => ({ i, rem: r - Math.floor(r) })).sort((a, b) => b.rem - a.rem).forEach(({ i }) => {
         if (left > 0) {
           n[i] = (n[i] ?? 0) + 1
@@ -525,40 +545,27 @@ async function cards($: EngineInterface, e: RenderEvent, w: number) {
         }
       })
       WHO.forEach((w, i) => cells.push({ color: w.color, n: n[i] ?? 0 }))
+    } else if (on > 0) {
+      cells.push({ color: C.dim, n: on })
     }
-    // 사용률 % 를 그룹 몫으로 나눈 숫자
-    // 줄 수·자리를 고정한다 — 네 그룹을 늘 같은 순서·같은 폭(숫자 3칸)으로, 0 은 흐리게
-    const parts = WHO.map(w => ({ ...w, pts: sh && total > 0 ? Math.round((pct * sh[w.key]) / total) : 0 }))
+    const tail = `${mount}${!off && v && v.await > 0 ? ` · ${v.await}ms` : ''}`
     return (
-      <Box flexDirection="column">
-        <Box>
-          <Box width={4} flexShrink={0}>
-            <Text color={C.dim}>{name}</Text>
-          </Box>
-          {cells.length ? (
-            cells.map(c => (c.n > 0 ? <Text color={c.color}>{'▮'.repeat(c.n)}</Text> : null))
-          ) : (
-            <Text color={hot ? C.warn : pct >= 50 ? C.amber : C.ok}>{g.on}</Text>
-          )}
-          <Text color={C.faint}>{g.off}</Text>
-          <Box width={5} flexShrink={0} justifyContent="flex-end">
-            <Text bold={hot} color={hot ? C.warn : pct >= 50 ? C.amber : C.text}>{off ? '—' : `${pct}%`}</Text>
-          </Box>
-          <Box flexGrow={1} marginLeft={1}>
-            <Text color={C.dim} wrap="truncate">
-              {mount}
-              {!off && v && v.await > 0 ? ` · ${v.await}ms` : ''}
-            </Text>
-          </Box>
+      <Box>
+        <Box width={4} flexShrink={0}>
+          <Text color={C.dim}>{dev}</Text>
         </Box>
-        <Box marginLeft={4}>
-          <Text wrap="truncate">
-            {parts.map((w, i) => (
-              <Text>
-                {i > 0 && <Text color={C.dim}>{' · '}</Text>}
-                <Text color={w.pts > 0 ? w.color : C.faint}>{`${w.label} ${String(w.pts).padStart(3)}%`}</Text>
-              </Text>
-            ))}
+        <Box flexShrink={0}>
+          <Text>
+            {cells.map(c => (c.n > 0 ? <Text color={c.color}>{'▮'.repeat(c.n)}</Text> : null))}
+            <Text color={C.faint}>{'▯'.repeat(BAR - on)}</Text>
+          </Text>
+        </Box>
+        <Box width={5} flexShrink={0} justifyContent="flex-end">
+          <Text bold={hot} color={hot ? C.warn : pct >= 50 ? C.amber : C.text}>{off ? '—' : `${pct}%`}</Text>
+        </Box>
+        <Box flexGrow={1} marginLeft={1}>
+          <Text color={C.dim} wrap="truncate">
+            {tail}
           </Text>
         </Box>
       </Box>
@@ -572,8 +579,24 @@ async function cards($: EngineInterface, e: RenderEvent, w: number) {
           disk · Z840C
         </Text>
       </Box>
-      {diskRow('sdd', '/home3 runner', live ? s.live?.sdd ?? null : s.disk?.sdd ?? null, live ? s.share?.sdd ?? null : null)}
-      {diskRow('sde', '/home4 docker', live ? s.live?.sde ?? null : s.disk?.sde ?? null, live ? s.share?.sde ?? null : null)}
+      {/* 색 설명 한 줄 */}
+      <Text wrap="truncate">
+        {WHO.map((w, i) => (
+          <Text>
+            {i > 0 && <Text>{'  '}</Text>}
+            <Text color={w.color}>▮</Text>
+            <Text color={C.dim}> {w.label}</Text>
+          </Text>
+        ))}
+      </Text>
+      {DISKS.map(d =>
+        diskRow(
+          d.dev,
+          d.mount,
+          live ? s.live?.[d.dev] ?? null : quiet ? null : s.disk?.devs[d.dev] ?? null,
+          live ? s.share?.[d.dev] ?? null : null,
+        ),
+      )}
       {/* probe 줄도 늘 둔다 — iolat 가 조용해 값이 낡았으면 「—」 */}
       <Text>
         <Text color={C.dim}>probe </Text>

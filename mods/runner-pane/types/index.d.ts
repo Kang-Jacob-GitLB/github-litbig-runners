@@ -20,28 +20,21 @@ export type Slot = {
   link: 'online' | 'starting' | 'error' | 'offline'
 }
 
+export type DiskVal = { util: number; await: number }
+export type Share = { ci: number; people: number; system: number; unknown: number }
+
 export type Snapshot = {
   at: number
   slots: Slot[]
   // 러너 컨테이너가 띄운 job 컨테이너(형제). 오래 남으면 고아다
   jobCtrs: { name: string; status: string }[]
   // lat 로그 마지막 줄 — 몇 초 전 것인지와 디스크별 사용률(%)·평균 응답(ms), /home3 4KB 읽기(ms)
-  disk: {
-    age: number
-    sdd: { util: number; await: number } | null
-    sde: { util: number; await: number } | null
-    probe: number | null
-  } | null
-  // /proc/diskstats 로 1초 간격 직접 잰 값(첫 틱엔 null) — 막대·응답은 이것을 우선한다
-  live: {
-    sdd: { util: number; await: number } | null
-    sde: { util: number; await: number } | null
-  } | null
-  // 디스크 IO 를 누가 냈나(1초 동안의 IO 횟수) — CI·사람·시스템·불명(커널 writeback). 첫 틱엔 null
-  share: {
-    sdd: { ci: number; people: number; system: number; unknown: number } | null
-    sde: { ci: number; people: number; system: number; unknown: number } | null
-  } | null
+  // lat 로그 마지막 줄 — 몇 초 전 것인지와 디스크별 사용률·평균 응답, /home3 4KB probe(첫 틱 대체값·probe 용)
+  disk: { age: number; devs: Record<string, DiskVal>; probe: number | null } | null
+  // /proc/diskstats 로 1초 간격 직접 잰 디스크별 값(sda~sdg, 첫 틱엔 null) — 막대·응답은 이것을 우선한다
+  live: Record<string, DiskVal> | null
+  // 디스크별로 IO 를 누가 냈나(1초 동안의 IO 횟수) — ci·user·system·unknown(커널 writeback). 첫 틱엔 null
+  share: Record<string, Share> | null
   error: string | null
 }
 

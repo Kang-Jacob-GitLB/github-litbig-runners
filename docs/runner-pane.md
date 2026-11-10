@@ -20,7 +20,7 @@ Claude Code 의 flightdeck 우측 패널 **안**, flightdeck 카드 아래에 Z8
 | `systemctl --user is-active github-litbig-jit@1..4` | 슬롯 유닛 상태 |
 | `docker ps --format` | `gh-runner-N` 생존, job 컨테이너(`<32hex>_…`)·가동 시간 |
 | `journalctl --user -u 'github-litbig-jit@*' -o json` (처음 `--since -7d`, 이후 `--after-cursor`) | 진행 중 job·시작 시각·직전 결과·GitHub 연결 상태 |
-| `$.fs.read('/proc/diskstats')` (빈 값이면 `cat`) | sdd/sde 사용률·평균 응답 — 1초 전 표본과의 차이로 직접 계산(iolat 와 같은 식) |
+| `$.fs.read('/proc/diskstats')` (빈 값이면 `cat`) | sda~sdg 사용률·평균 응답 — 1초 전 표본과의 차이로 직접 계산(iolat 와 같은 식) |
 | `tail -n 1 /var/tmp/iolog-jacob/lat-<날짜>.log` | /home3 4KB probe 지연(iolat 만 잼). 첫 틱엔 사용률도 여기서 |
 | `sh -c 'grep -H Total /sys/fs/cgroup/blkio/…/blkio.throttle.io_serviced'` (root·user.slice·system.slice·gh-runners/*·docker/*) | 그룹별 IO 횟수 — 1초 차이로 디스크 사용률을 CI·사람·시스템·불명으로 나눔(약 6ms) |
 | `$.fs.list('jit/N/_work')` (실행 중 슬롯만, 찾을 때까지) | 저장소 이름 — `_` 로 시작하지 않는 폴더 |
@@ -47,12 +47,14 @@ job 완료·`Exiting runner`·`대기 시작`·`Connected to GitHub` → 교체 
   - job 시작 직후 1~2초는 폴더·로그가 아직 없어 job 이름만 보이다가 붙는다.
 - runners 카드에는 러너에 관한 것만: `slots ▮▮▯▯ 2/4 · 4/4 online · 교체 중 · 오류 · down` 한 줄, 슬롯 행, `jobs N ctr · stale`,
   6시간 넘은 고아 job 컨테이너 목록, 수집 오류. 수집이 3초 넘게 밀리면 헤더에 `Ns ago`.
-- **disk · Z840C** 카드에는 디스크만: sdd/sde 10칸 막대와 사용률·평균 응답, 그 아래 `ci  18% · user   6% · system   0% · unknown  36%`, probe 지연.
-  줄 수와 자리는 고정이다 — 네 그룹을 늘 같은 순서·숫자 3칸으로(0 은 흐리게), probe 도 값이 낡으면 `—` 로 자리를 지킨다.
+- **disk · Z840C** 카드에는 디스크만: 맨 위 색 설명 한 줄(`▮ ci  ▮ user  ▮ system  ▮ unknown`), 그 아래 디스크 7개(sda~sdg)를
+  한 줄씩 — 20칸 막대(5%/칸)·사용률·마운트·평균 응답, 마지막에 probe. 줄 수·자리는 고정이다.
   - 막대의 켜진 칸을 1초 동안의 그룹별 IO 횟수 비율로 나눠 색칠한다(최대 나머지 방식).
     `ci`(`claude`) = 러너 컨테이너(`gh-runners/*`) + job 컨테이너(`docker/*` 중 이름이 `<32hex>_…`/`gh-runner-N`),
     `user`(`suggestion`) = `user.slice` + 그 밖의 Docker 컨테이너, `system`(`warning`) = `system.slice`,
-    `unknown`(`subtle`) = root 자신(커널 writeback).
+    `unknown`(`subtle`) = root 자신(커널 writeback). IO 기록이 없으면 흐린 기본색.
+  - 사용률 % 는 90% 이상 빨강 굵게, 50% 이상 노랑. 그룹별 숫자는 표시하지 않는다(막대 색으로만).
+  - 디스크 목록·마운트는 `register.tsx` 의 `DISKS` 상수(lsblk 기준). 디스크 구성이 바뀌면 여기를 고친다.
   - 한계: cgroup v1 은 페이지 캐시를 내리는 쓰기(writeback)의 주인을 모른다 — CI 빌드의 sdd 쓰기 대부분이 `unknown` 으로 나온다.
     읽기·fsync·직접 쓰기는 주인이 정확하다. `unknown` 을 ci 로 추정해 칠하지 않는다(사람 빌드 쓰기도 섞인다).
     IO 횟수 비율이라 큰 순차 IO 와 작은 랜덤 IO 를 같게 센다(근사). 사람별로는 못 나눈다(user.slice 하위 없음).
