@@ -525,7 +525,7 @@ async function cards($: EngineInterface, e: RenderEvent, w: number) {
     { key: 'unknown', label: 'unknown', color: C.faint },
   ]
   const BAR = 20
-  // 디스크 한 줄 — 막대 20칸(5%/칸)을 그룹별 IO 비율로 색칠, 사용률 %, 마운트·평균 응답
+  // 디스크 한 줄 — 장치·마운트, 막대 20칸(5%/칸)을 그룹별 IO 비율로 색칠, 사용률 %, 평균 응답
   const diskRow = (dev: string, mount: string, v: DiskVal | null, sh: Share | null) => {
     const off = !v
     const pct = v ? v.util : 0
@@ -548,11 +548,15 @@ async function cards($: EngineInterface, e: RenderEvent, w: number) {
     } else if (on > 0) {
       cells.push({ color: C.dim, n: on })
     }
-    const tail = `${mount}${!off && v && v.await > 0 ? ` · ${v.await}ms` : ''}`
+    const tail = !off && v && v.await > 0 ? `${v.await}ms` : ''
     return (
       <Box>
         <Box width={4} flexShrink={0}>
           <Text color={C.dim}>{dev}</Text>
+        </Box>
+        {/* 마운트는 장치 이름 바로 뒤, 폭 고정(가장 긴 /homeN 6칸 + 1) */}
+        <Box width={7} flexShrink={0}>
+          <Text color={C.text}>{mount}</Text>
         </Box>
         <Box flexShrink={0}>
           <Text>

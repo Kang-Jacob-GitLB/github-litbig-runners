@@ -48,7 +48,7 @@ job 완료·`Exiting runner`·`대기 시작`·`Connected to GitHub` → 교체 
 - runners 카드에는 러너에 관한 것만: `slots ▮▮▯▯ 2/4 · 4/4 online · 교체 중 · 오류 · down` 한 줄, 슬롯 행, `jobs N ctr · stale`,
   6시간 넘은 고아 job 컨테이너 목록, 수집 오류. 수집이 3초 넘게 밀리면 헤더에 `Ns ago`.
 - **disk · Z840C** 카드에는 디스크만: 맨 위 색 설명 한 줄(`▮ ci  ▮ user  ▮ system  ▮ unknown`), 그 아래 디스크 7개(sda~sdg)를
-  한 줄씩 — 20칸 막대(5%/칸)·사용률·마운트·평균 응답, 마지막에 probe. 줄 수·자리는 고정이다.
+  한 줄씩 — 장치·마운트(`sda /home1`), 20칸 막대(5%/칸)·사용률·평균 응답, 마지막에 probe. 줄 수·자리는 고정이다.
   - 막대의 켜진 칸을 1초 동안의 그룹별 IO 횟수 비율로 나눠 색칠한다(최대 나머지 방식).
     `ci`(`claude`) = 러너 컨테이너(`gh-runners/*`) + job 컨테이너(`docker/*` 중 이름이 `<32hex>_…`/`gh-runner-N`),
     `user`(`suggestion`) = `user.slice` + 그 밖의 Docker 컨테이너, `system`(`warning`) = `system.slice`,
