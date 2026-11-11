@@ -9,6 +9,7 @@
 | 2026-11-10 | 슬롯 시작 때 고아 job 컨테이너·네트워크 정리 추가 (`f950102`) |
 | 2026-11-10 | 러너 본체를 공용본 하드링크로 전환 (`956ce29`) |
 | 2026-11-10 | 러너 이미지 apt 를 국내 미러(`mirror.kakao.com`)로, `qemu-user-static` 미리 설치 |
+| 2026-11-11 | `wrap/docker` 가 job 네트워크에 `10.250.x.0/24` 를 직접 지정(사무실 대역 충돌로 SSH·삼바 끊김 해소) |
 
 ## 왜 Docker 1회용인가
 
@@ -47,6 +48,14 @@ SIGTERM 은 slot.sh 만 받고(`KillMode=process`), `docker stop -t 300`(SIGINT)
 | `OMP_NUM_THREADS=16 NPROCS=16` | 빌드 병렬도를 16으로 |
 
 `wrap/docker` 는 job 컨테이너(`container:`/`services:`)와 step 안의 `docker run` 에 같은 제한을 붙인다.
+
+`docker network create`(러너의 `github_network_*`, step 의 것)에는 `--subnet 10.250.<n>.0/24` 를 붙인다(2026-11-11).
+Docker 기본 풀은 172.17~31/16 다음 192.168.0.0/16 을 /20 씩 순서대로 내주는데, job 네트워크가 192.168.0.0/20 을
+받자 사무실 PC(192.168.10.x·11.x)로 가는 서버 응답이 docker bridge 로 빠져 SSH·삼바가 job 이 끝날 때까지 끊기고
+재접속도 안 됐다(서버 안 tmux 는 멀쩡). 래퍼는 안 쓰는 /24 를 고르고, 다른 슬롯과 동시에 같은 대역을 잡아 겹치면 다음 후보로 넘어간다.
+`--subnet` 등 IPAM 옵션을 직접 줬거나 bridge 가 아닌 드라이버면 손대지 않는다. 래퍼를 거치지 않는 `docker compose`
+네트워크와 다른 사용자의 네트워크는 여전히 기본 풀을 따르므로, 근본 해결은 관리자가 `/etc/docker/daemon.json` 에
+`default-address-pools` 를 지정하는 것이다.
 `_mesoncache` 는 job 컨테이너에 붙이지 않는다 — root 로 도는 job 컨테이너가 0600 으로 저장한 파일을
 uid 1004 러너 빌드가 못 읽는다(2026-11-05 실측).
 

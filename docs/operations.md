@@ -68,3 +68,4 @@ ps -eo user,pid,etime,stat,args --sort=start_time --no-headers | awk '$1!="root"
 | 고아 job 컨테이너가 남음 | 6시간 뒤 다음 교체 때 자동 삭제. 급하면 이름이 `<32hex>_` 인 것만 `docker rm -f` |
 | 슬롯이 등록 실패 반복 | `journalctl --user -u github-litbig-jit@N` 에서 `JIT 발급 실패` 확인 → `gh auth status`, rate limit |
 | offline 등록이 쌓임 | 다음 교체 때 이 슬롯 접두사 것만 자동 삭제 |
+| SSH·삼바가 끊기고 재접속 불가인데 서버 안 tmux 는 멀쩡 | 디스크가 아니라 네트워크. `ip route` 에 사무실 PC 대역(192.168.0.0/20 등)을 덮는 `br-*` 경로가 있는지, `last -i` 의 끊긴 시각이 job 시작과 맞는지 본다. job 네트워크는 래퍼가 `10.250.x` 로 잡으므로, 남은 원인은 다른 사용자 네트워크 → 관리자에게 `default-address-pools` 요청 |

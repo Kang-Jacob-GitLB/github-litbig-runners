@@ -8,7 +8,45 @@ LIMITS=(--cpus=16 --cpu-shares=256 --memory=24g -e OMP_NUM_THREADS=16 -e NPROCS=
         -v /home3/jacob/github-litbig-runners/_sdk:/opt/sdk)
 # meson 패키지 캐시(_mesoncache)는 job 컨테이너에 붙이지 않는다 — job 컨테이너는 root 로 돌고 meson 은 받은 파일을
 # 0600 으로 저장해, 러너 컨테이너(uid 1004)의 빌드가 그 파일을 못 읽고 OSError 로 죽는다(2026-11-05 실측).
+
+# job 네트워크(러너의 github_network_*, step 의 docker network create)는 대역을 직접 준다 — Docker 기본 풀은
+# 172.17~31 다음 192.168.0.0/20 부터 순서대로 내주는데, 192.168.0.0/20 이 사무실 PC(192.168.10.x·11.x)와 겹쳐
+# 그 PC 로 가는 서버 응답이 docker bridge 로 빠져 SSH·삼바가 job 이 끝날 때까지 끊겼다(2026-11-11).
+# 10.250.0.0/16 에서 안 쓰는 /24 를 골라 만들고, 동시에 다른 슬롯이 같은 대역을 잡아 겹치면 다음 후보로 넘어간다.
+NET_BASE=10.250
+net_create() {
+  local a d=bridge
+  for a in "$@"; do
+    case "$a" in
+      --subnet*|--ip-range*|--gateway*|--ipam-*|--config-from*|-h|--help) exec /usr/bin/docker network create "$@" ;;
+    esac
+  done
+  local prev=""
+  for a in "$@"; do
+    case "$prev" in -d|--driver) d=$a ;; esac
+    case "$a" in --driver=*) d=${a#--driver=} ;; esac
+    prev=$a
+  done
+  [ "$d" = bridge ] || exec /usr/bin/docker network create "$@"
+  local used i n err
+  exec 3>&1
+  used=$(/usr/bin/docker network inspect -f '{{range .IPAM.Config}}{{.Subnet}} {{end}}' \
+           $(/usr/bin/docker network ls -q) 2>/dev/null | tr ' ' '\n' | grep "^$NET_BASE\." | cut -d. -f3)
+  for i in $(seq 0 255); do
+    n=$(( (i + $$) % 256 ))
+    printf '%s\n' $used | grep -qx "$n" && continue
+    # 성공하면 stdout(네트워크 ID)은 그대로 흘리고, stderr 만 받아 대역 겹침인지 본다
+    if err=$(/usr/bin/docker network create --subnet "$NET_BASE.$n.0/24" "$@" 2>&1 >&3); then
+      [ -n "$err" ] && printf '%s\n' "$err" >&2; exit 0
+    fi
+    case "$err" in *overlap*) continue ;; esac
+    printf '%s\n' "$err" >&2; exit 1
+  done
+  echo "docker 래퍼: $NET_BASE.0.0/16 에 빈 /24 가 없습니다" >&2; exit 1
+}
+
 case "$1" in
   create|run) cmd=$1; shift; exec /usr/bin/docker "$cmd" "${LIMITS[@]}" "$@" ;;
+  network) [ "$2" = create ] && { shift 2; net_create "$@"; } ;;
 esac
 exec /usr/bin/docker "$@"
