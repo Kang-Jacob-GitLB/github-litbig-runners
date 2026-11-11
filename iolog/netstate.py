@@ -7,7 +7,7 @@
 
 충돌 = 서버의 docker 경로(docker0·br-*)가 아는 PC IP 를 덮는 것. 서버는 더 구체적인 경로를 고르므로
 그 PC 로 가는 응답이 docker bridge 로 빠져 SSH·삼바가 끊기고 재접속도 안 된다(2026-11-11 실측).
-아는 PC = 지금 SSH(who)·삼바(:445)로 붙은 IP + wtmp(last -i) 에 남은 IP. Docker 가 모르는 잔재 경로도 점검한다.
+아는 PC = 지금 SSH(who·sshd 포트)·삼바(445·139)·원격 데스크톱(3389)으로 붙은 IP + wtmp(last -i) 에 남은 IP. Docker 가 모르는 잔재 경로도 점검한다.
 """
 import ipaddress
 import json
@@ -39,12 +39,30 @@ def clients():
         if m:
             c = out.setdefault(m[3], {"users": set(), "proto": set(), "ttys": set()})
             c["users"].add(m[1]); c["proto"].add("ssh"); c["ttys"].add(m[1] + "@" + m[2])
-    for line in run(["ss", "-Htn", "state", "established", "( sport = :445 )"]).splitlines():
+    # 연결 자체로도 본다 — tmux·VS Code 원격처럼 who 에 PC IP 가 안 남는 SSH 가 있다(sshd 는 10822 포트)
+    ports = {str(p): "ssh" for p in ssh_ports()}
+    ports.update({"445": "smb", "139": "smb", "3389": "rdp"})
+    for line in run(["ss", "-Htn", "state", "established"]).splitlines():
         f = line.split()
-        if len(f) >= 4:
-            ip = f[3].rsplit(":", 1)[0]
-            out.setdefault(ip, {"users": set(), "proto": set(), "ttys": set()})["proto"].add("smb")
+        if len(f) < 4:
+            continue
+        lport = f[2].rsplit(":", 1)[-1]
+        if lport in ports:
+            ip = f[3].rsplit(":", 1)[0].replace("::ffff:", "").strip("[]")
+            out.setdefault(ip, {"users": set(), "proto": set(), "ttys": set()})["proto"].add(ports[lport])
     return out
+
+
+def ssh_ports():
+    ports = []
+    try:
+        for line in open("/etc/ssh/sshd_config"):
+            m = re.match(r"\s*Port\s+(\d+)", line)
+            if m:
+                ports.append(int(m[1]))
+    except OSError:
+        pass
+    return ports or [22]
 
 
 def known_ips(now):
