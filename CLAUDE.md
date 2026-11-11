@@ -88,7 +88,8 @@ GitHub API 는 쓰지 않는다(online 은 journal 의 러너 출력으로 판�
 
 ## 작업 규칙
 
-- push·원격 생성·워크플로 재실행·GitHub API 쓰기는 **사용자 확인 후**.
+- **이 저장소 main 은 커밋하면 바로 push** 한다(사용자 지시, 2026-11-11 — 아래 문서 점검은 그대로). 그 밖의 원격 생성·
+  워크플로 재실행·GitHub API 쓰기·litbig-git 저장소 push 는 **사용자 확인 후**.
 - **push 전 문서 점검**: push 할 커밋들(`git log origin/main..HEAD`, `git diff origin/main --stat`)의 동작·구조·명령·
   수치 변경이 `CLAUDE.md`·`docs/*.md`·`plugin.json`/`marketplace.json` 설명에 반영됐는지 확인한다. 낡은 서술을
   grep 으로 찾고(예: 바뀐 주기·옛 명령·없앤 기능 이름), 빠졌으면 고쳐 같은 push 에 포함한다. 점검 결과를 한 줄로 보고한다.
