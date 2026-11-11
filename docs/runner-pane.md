@@ -86,5 +86,8 @@ tsc 검사는 `mods/runner-pane/.claude-plugin/types/`(엔진이 생성, git 무
   - 충돌 = docker 경로(docker0·br-*)가 아는 PC IP(지금 접속 + wtmp 기록)를 덮는 것. 서버가 그 PC 로 가는 응답을 bridge 로 보내
     SSH·삼바가 끊긴다(2026-11-11 실측). Docker 가 모르는 잔재 경로(data-root 이전 전 bridge)도 판정에 넣지만 목록에는 충돌일 때만 나온다.
   - SSH 는 `who` 와 sshd 포트(sshd_config, 이 서버는 10822) 연결 둘 다로 잡는다 — tmux·VS Code 원격은 `who` 에 PC IP 가 안 남는다.
+  - who·last 에 IP 가 안 남는 notty SSH(감시 계정 `lbmon` 등)는 `sshd: 이름@notty` 세션 중 아직 이름이 안 붙은 계정이 하나이고,
+    1분 넘게 이어진 이름 없는 SSH PC 도 하나일 때만 짝지어 `이름?`(추정)으로 표시한다. 1분 기준은 SSH 포트(외부 공개)에 잠깐 붙는
+    인터넷 스캐너를 빼려는 것이고, 처음 본 시각은 로거가 `net-state.json` 의 `seen` 에 남긴다.
   - 삼바·RDP·tmux 로만 보이는 PC 는 같은 IP 의 SSH 기록이 없으면 이름을 `?` 로 둔다(smbstatus 는 root 필요). ci 네트워크는 job 컨테이너 마운트에서 슬롯 번호를 찾는다.
   - 판정 코드는 로거와 같은 `iolog/netstate.py` — 로거가 10초마다 바뀐 것만 `net-<날짜>.log` 에 남긴다([disk-contention.md](disk-contention.md) 로거 표).

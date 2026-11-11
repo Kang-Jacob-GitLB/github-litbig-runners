@@ -83,6 +83,31 @@ def user_of(ip):
     return None
 
 
+def seen_since():
+    """로거(--log)가 10초마다 갱신하는 IP 별 처음 본 시각 — 짧게 붙었다 끊기는 스캐너를 짝 후보에서 빼려고"""
+    try:
+        return json.load(open(STATE)).get("seen", {})
+    except Exception:
+        return {}
+
+
+def guess_notty(cl, seen):
+    """who·last 에 IP 가 안 남는 notty SSH(감시 계정·VS Code 등)의 주인을 짐작한다.
+    「sshd: 이름@notty」 세션 중 이름이 아직 어느 PC 에도 안 붙은 계정이 하나이고, 이름 없는 SSH PC 도 하나이면
+    둘을 짝지어 「이름?」(추정)으로 표시한다. 둘 이상이면 짝을 알 수 없어 그대로 둔다(다른 사용자 소켓은 권한상 못 본다)."""
+    named = {u for c in cl for u in c["users"]}
+    notty = set()
+    for line in run(["ps", "-eo", "user,args"]).splitlines():
+        m = re.match(r"(\S+)\s+sshd: (\S+)@notty\s*$", line)
+        if m and m[1] != "root" and m[2] not in named:
+            notty.add(m[2])
+    now = time.time()
+    # 1분 넘게 이어진 연결만 — 인터넷 스캐너가 SSH 포트에 잠깐 붙는 연결은 뺀다
+    nameless = [c for c in cl if not c["users"] and "ssh" in c["proto"] and now - seen.get(c["ip"], now) >= 60]
+    if len(notty) == 1 and len(nameless) == 1:
+        nameless[0]["users"] = [notty.pop() + "?"]
+
+
 def networks():
     """docker 네트워크: [{id, name, subnet, kind, label, dev}]"""
     ids = run(["docker", "network", "ls", "-q", "--filter", "driver=bridge"]).split()
@@ -163,6 +188,7 @@ def snapshot():
     for ip, c in sorted(now.items(), key=lambda kv: tuple(int(x) for x in kv[0].split("."))):
         users = sorted(c["users"]) or ([user_of(ip)] if user_of(ip) else [])
         cl.append({"ip": ip, "users": users, "proto": sorted(c["proto"]), "ttys": sorted(c["ttys"])})
+    guess_notty(cl, seen_since())
     order = {"ci": 0, "user": 1, "system": 2}
     nets.sort(key=lambda n: (order.get(n["kind"], 3), n["subnet"]))
     return {"t": int(time.time()), "clients": cl, "nets": nets, "conflicts": conflicts}
@@ -203,6 +229,8 @@ def log(snap):
     if lines:
         with open(os.path.join(DIR, "net-%s.log" % time.strftime("%F", time.localtime(snap["t"]))), "a") as f:
             f.write("\n".join(lines) + "\n")
+    seen = prev.get("seen", {})
+    snap["seen"] = {c["ip"]: seen.get(c["ip"], snap["t"]) for c in snap["clients"]}
     tmp = STATE + ".tmp"
     with open(tmp, "w") as f:
         json.dump(snap, f, ensure_ascii=False)
