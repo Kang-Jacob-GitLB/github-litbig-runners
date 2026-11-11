@@ -33,7 +33,7 @@ litbig-git org 의 GitHub Actions 셀프호스트 러너를 Z840C 서버에서 �
 | `_container/Dockerfile` | 러너 이미지 `litbig/gh-runner:latest`(hosted ubuntu 유사 도구, apt 국내 미러, qemu 미리 설치) | 추적 |
 | `_container/wrap/docker` | job 컨테이너에 같은 CPU·메모리 제한·ccache·SDK 마운트를 붙이고, job 네트워크를 `10.250.x.0/24` 로 잡는 docker 래퍼(수정 즉시 모든 슬롯에 반영 — `.new` 로 쓰고 `mv`) | 추적 |
 | `_container/github-litbig-jit@.service` | 슬롯 systemd user unit(원본은 `~/.config/systemd/user/`, 내용 동일) | 추적 |
-| `iolog/` | 디스크 로거 `iolog.sh`·`iolat.py`·분석기 `ioevents.py`·unit 사본 | 추적 |
+| `iolog/` | 디스크 로거 `iolog.sh`·`iolat.py`, 네트워크 충돌 점검 `netstate.py`(로거가 10초마다 `net-*.log`), 분석기 `ioevents.py`(`--net`)·unit 사본 | 추적 |
 | `mods/runner-pane/` | Claude Code mod — flightdeck 패널 아래 러너·디스크 카드 | 추적 |
 | `.claude-plugin/marketplace.json` | 이 저장소를 로컬 마켓플레이스 `litbig-runners` 로 노출 | 추적 |
 | `docs/` | 상세 문서 | 추적 |
@@ -77,7 +77,7 @@ python3 /home3/jacob/iolog/ioevents.py 2026-11-10 --from 13:00 --to 14:00   # �
 ## runner-pane mod
 
 flightdeck 패널 카드 **아래**에 runners 카드(슬롯·online·`저장소 · job · 워크플로 #번호`·진행 시간·job 컨테이너)와
-disk 카드(디스크 7개 sda~sdg 를 한 줄씩, 20칸 막대를 ci·user·system·unknown 색으로 나눔·probe)를 그린다.
+disk 카드(디스크 7개 sda~sdg 를 한 줄씩, 20칸 막대를 ci·user·system·unknown 색으로 나눔·probe), network 카드(접속 PC·docker 대역·경로 충돌, 5초)를 그린다.
 이 저장소에서 연 세션에서만 동작. **1초마다 로컬만** 읽는다(systemctl·docker·journal 증분·`/proc/diskstats`·blkio cgroup·`_work`·`_diag`) —
 GitHub API 는 쓰지 않는다(online 은 journal 의 러너 출력으로 판단).
 - 설치: user scope `runner-pane@litbig-runners`(폴더 마켓플레이스라 편집 후 `/reload-plugins` 만으로 반영).

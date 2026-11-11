@@ -23,6 +23,20 @@ const OUT: Record<string, string> = {
     jl(2, NOW - 380_000, '2026-11-10 02:33:40Z: Listening for Jobs'),
     jl(3, NOW - 430_000, '2026-11-10 02:32:50Z: Listening for Jobs'),
   ].join('\n'),
+  // netstate.py — job 네트워크가 사무실 PC 대역(192.168.0.0/20)을 받아 oliver PC 를 덮은 상황
+  python3: JSON.stringify({
+    t: 0,
+    clients: [
+      { ip: '192.168.10.62', users: ['oliver'], proto: ['smb', 'ssh'] },
+      { ip: '192.168.11.24', users: [], proto: ['smb'] },
+    ],
+    nets: [
+      { name: 'github_network_9f', subnet: '192.168.0.0/20', kind: 'ci', label: 'slot 3 · qgimg', dev: 'br-aaaa' },
+      { name: 'ota_default', subnet: '192.168.208.0/20', kind: 'user', label: 'ota-postgres', dev: 'br-bbbb' },
+      { name: 'bridge', subnet: '172.17.0.0/16', kind: 'system', label: 'gh-runner-1, gh-runner-2 외 2', dev: 'docker0' },
+    ],
+    conflicts: [{ subnet: '192.168.0.0/20', dev: 'br-aaaa', name: 'github_network_9f', kind: 'ci', label: 'slot 3 · qgimg', ips: ['192.168.10.62', '192.168.11.24'], live: ['192.168.10.62', '192.168.11.24'] }],
+  }),
   tail: 'E 11:39:57 sdd=100%/19ms/q5.6/f10 sde=34%/8ms/q0.4/f0 probe_sdd=522ms\n',
 }
 
@@ -251,5 +265,20 @@ test('디스크 막대를 CI·사람·불명 몫으로 나눠 색칠하고, onli
   }
   // online 은 runners 카드 slots 줄에
   expect((await ui.find({ type: 'Text', text: /^slots /}))?.text).toContain('online')
+  await ui.unmount()
+})
+
+test('network 카드 — 붙은 PC·docker 대역을 보이고, docker 경로가 PC 를 덮으면 충돌로 붉게 표시한다', async ($, on) => {
+  await start($, on)
+  const ui = await $.ui.mount(FD)
+  expect((await ui.find({ type: 'Text', text: /network · Z840C/ }))?.text).toContain('network · Z840C')
+  expect((await ui.find({ type: 'Text', text: /⚠ 충돌 1/ }))?.props.color).toBe('error')
+  const line = await ui.find({ type: 'Text', text: /^⚠ 192\.168\.0\.0\/20/ })
+  expect(line?.text).toContain('192.168.10.62')
+  // 충돌한 PC·대역은 붉게, 이름을 모르는 삼바 PC 는 ?
+  expect((await ui.find({ type: 'Text', text: /^192\.168\.10\.62$/ }))?.props.color).toBe('error')
+  expect((await ui.find({ type: 'Text', text: /^ \?$/ }))?.text).toBe(' ?')
+  expect((await ui.find({ type: 'Text', text: /^192\.168\.208\.0\/20$/ }))?.props.color).toBe('text')
+  expect((await ui.find({ type: 'Text', text: /^ota_default · ota-postgres$/ }))?.text).toBe('ota_default · ota-postgres')
   await ui.unmount()
 })

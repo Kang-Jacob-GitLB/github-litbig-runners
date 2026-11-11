@@ -52,11 +52,12 @@ CPU 0.2% · 메모리 ≈0% · 디스크 4.8%, 순간 최대 37%). 러너 작업
 | 서비스 | 주기 | 내용 | 로그 |
 |---|---|---|---|
 | `iolog.service` | 10초 | iostat(sda~g), Dirty/Writeback, D 상태 프로세스, CPU top 5, 60초마다 docker stats | `/var/tmp/iolog-jacob/io-YYYY-MM-DD.log` |
+| (iolog.service 안) `netstate.py --log` | 10초 | docker 경로가 PC 를 덮는 충돌 시작·끝(`CONFLICT+`/`CONFLICT-`, 걸린 PC·지속 시간), SSH 세션·삼바 연결 생김·끊김(`SSH±`·`SMB±`). 바뀐 것만 | `/var/tmp/iolog-jacob/net-YYYY-MM-DD.log` |
 | `iolat.service` | 1초 diskstats · 2초 probe | 디스크별 util/await/queue, `/home3` 4KB O_DIRECT 읽기 지연. 부하 순간만 `E` 줄, 분마다 `M` 최대값 줄 | `/var/tmp/iolog-jacob/lat-YYYY-MM-DD.log` |
 
 - 스크립트 원본은 이 저장소 `iolog/`, `/home3/jacob/iolog/*` 는 심링크(probe.bin 만 실파일).
 - 로그는 SSD `/var/tmp/iolog-jacob/`(700), 14일 보관.
-- 분석: `python3 /home3/jacob/iolog/ioevents.py <날짜> --from HH:MM --to HH:MM`.
+- 분석: `python3 /home3/jacob/iolog/ioevents.py <날짜> --from HH:MM --to HH:MM`. 네트워크 충돌 구간·그 사이 끊긴 SSH·삼바·실행 중 job 은 `--net`.
 - 폐기: `rec.sh`/`z840c-diag.service`(2026-11-10). unit 과 옛 로그는 `/var/tmp/iolog-jacob/rec-legacy/`.
 
 ## 조사 방법 메모

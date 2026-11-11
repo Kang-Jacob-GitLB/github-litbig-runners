@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { DiskVal, Share, Slot, Snapshot } from '../types'
+import type { DiskVal, NetState, Share, Slot, Snapshot } from '../types'
 
 // Z840C JIT 러너 패널 — user scope 로 설치하되(flightdeck 보다 바깥 훅이 되려고) 이 저장소에서 연 세션에서만 수집·표시한다.
 // 자기 pane(탭)을 따로 열지 않고 flightdeck pane 안, 그 카드들 아래에 이어 그린다(같은 카드 디자인·테마 색).
@@ -30,6 +30,10 @@ const DISKS: { dev: string; mount: string }[] = [
 ]
 const isDisk = (name: string | undefined) => DISKS.some(d => d.dev === name)
 const TICK_MS = 1_000
+// 네트워크 점검(netstate.py: who·ss·last·docker network inspect·ip route, 약 0.2초)은 5틱마다
+const NET_EVERY = 5
+let tick = 0
+let lastNet: NetState | null = null
 const ORPHAN_MS = 6 * 3600_000 // job 컨테이너가 6시간 넘게 떠 있으면 고아로 본다
 
 // flightdeck 의 theme 팔레트와 같은 테마 키 — 테마(라이트·다크·색약)를 따라간다
@@ -44,7 +48,7 @@ const C = {
   text: 'text',
 } as const
 
-const snap = atom({ plugin: 'runner-pane', key: 'snap' } as const, null, { shape: 'snap-5' })
+const snap = atom({ plugin: 'runner-pane', key: 'snap' } as const, null, { shape: 'snap-6' })
 
 type JobState = Pick<Slot, 'job' | 'since' | 'lastJob' | 'lastResult' | 'link'>
 // journal 을 이어 읽기 위한 상태 — 모듈 변수라 reload 하면 처음(7일)부터 다시 읽는다
@@ -304,6 +308,14 @@ async function refresh($: EngineInterface) {
     const live = new Set(slots.filter(x => x.job && x.since).map(x => `${x.n}:${x.since}`))
     for (const k of repoOf.keys()) if (!live.has(k)) repoOf.delete(k)
     for (const k of wfOf.keys()) if (!live.has(k)) wfOf.delete(k)
+    if (tick++ % NET_EVERY === 0) {
+      const out = await run($, ['python3', `${REPO}/iolog/netstate.py`], 15_000)
+      try {
+        if (out) lastNet = JSON.parse(out) as NetState
+      } catch {
+        // 잘린 출력이면 직전 값을 그대로 쓴다
+      }
+    }
     // job 컨테이너 = Actions 가 만드는 <32hex>_<image>_<6hex> 이름
     const jobCtrs = ctrs.filter(c => /^[0-9a-f]{32}_/.test(c.name))
 
@@ -314,6 +326,7 @@ async function refresh($: EngineInterface) {
       disk: parseLat((lat ?? '').trim(), at),
       live: liveDisk(stats, at),
       share: ioShare(cgio ?? '', ctrs, stats),
+      net: lastNet,
       error: null,
     }))
   } catch (err) {
@@ -370,6 +383,8 @@ export const register: Register = on => {
     cursor = null
     prevDisk = new Map()
     prevIo = null
+    tick = 0
+    lastNet = null
     void refresh($)
     $.clock.every(TICK_MS, () => void refresh($))
     return next(e)
@@ -613,10 +628,106 @@ async function cards($: EngineInterface, e: RenderEvent, w: number) {
     </Box>
   )
 
+  // ---- network: 붙은 PC · docker 대역 · 충돌. docker 경로가 PC 를 덮으면 그 PC 로 가는 응답이 bridge 로 빠져
+  // SSH·삼바가 끊긴다(2026-11-11). 충돌 판정은 netstate.py 가 한다(docker 가 모르는 잔재 경로 포함, 화면엔 충돌일 때만).
+  const net = s.net
+  const KIND: Record<string, { label: string; color: string }> = {
+    ci: { label: 'ci', color: C.main },
+    user: { label: 'user', color: C.agent },
+    system: { label: 'system', color: C.amber },
+    stale: { label: '잔재', color: C.faint },
+  }
+  const nConf = net ? net.conflicts.length : 0
+  const netCard = (
+    <Box flexDirection="column" borderStyle="round" borderColor={nConf ? C.warn : C.faint} paddingX={1} marginTop={1} width={w}>
+      <Box justifyContent="space-between">
+        <Text color={C.dim} wrap="truncate">
+          network · Z840C
+        </Text>
+        <Box flexShrink={0}>
+          {!net ? (
+            <Text color={C.faint}>수집 중…</Text>
+          ) : nConf ? (
+            <Text color={C.warn} bold>
+              ⚠ 충돌 {nConf}
+            </Text>
+          ) : (
+            <Text color={C.ok}>충돌 없음</Text>
+          )}
+        </Box>
+      </Box>
+      {net && (
+        <Text wrap="truncate">
+          {(['ci', 'user', 'system'] as const).map((k, i) => (
+            <Text>
+              {i > 0 && <Text>{'  '}</Text>}
+              <Text color={KIND[k]?.color}>▮</Text>
+              <Text color={C.dim}> {KIND[k]?.label}</Text>
+            </Text>
+          ))}
+        </Text>
+      )}
+      {net?.conflicts.map(c => (
+        <Text color={C.warn} wrap="truncate">
+          ⚠ {c.subnet} {c.name}
+          {c.label ? ` · ${c.label}` : ''} → {(c.live.length ? c.live : c.ips).join(' ')}
+        </Text>
+      ))}
+      {net && <Text color={C.dim}>pc</Text>}
+      {net?.clients.map(c => {
+        const hit = net.conflicts.some(x => x.ips.includes(c.ip))
+        return (
+          <Box>
+            <Box width={10} flexShrink={0}>
+              <Text color={c.users.length ? C.text : C.faint} wrap="truncate">
+                {' '}
+                {c.users.join(',') || '?'}
+              </Text>
+            </Box>
+            <Box width={16} flexShrink={0}>
+              <Text color={hit ? C.warn : C.text} bold={hit}>
+                {c.ip}
+              </Text>
+            </Box>
+            <Box flexGrow={1}>
+              <Text color={C.dim} wrap="truncate">
+                {c.proto.join('·')}
+              </Text>
+            </Box>
+          </Box>
+        )
+      })}
+      {net && <Text color={C.dim}>docker</Text>}
+      {net?.nets.map(n => {
+        const k = KIND[n.kind] ?? { label: n.kind, color: C.dim }
+        const hit = net.conflicts.some(x => x.dev === n.dev)
+        const what = n.kind === 'ci' ? n.label : [n.name, n.label].filter(Boolean).join(' · ')
+        return (
+          <Box>
+            <Box width={3} flexShrink={0}>
+              <Text color={k.color}> ▮</Text>
+            </Box>
+            <Box width={19} flexShrink={0}>
+              <Text color={hit ? C.warn : C.text} bold={hit}>
+                {n.subnet}
+              </Text>
+            </Box>
+            <Box flexGrow={1}>
+              <Text color={C.dim} wrap="truncate">
+                {what}
+              </Text>
+            </Box>
+          </Box>
+        )
+      })}
+    </Box>
+  )
+
   return (
     <Box flexDirection="column" width={w}>
       {runnersCard}
       {hostCard}
+      {netCard}
     </Box>
   )
 }

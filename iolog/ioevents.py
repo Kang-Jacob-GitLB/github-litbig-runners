@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """디스크 멈춤 이벤트 요약 — lat-*.log(1초) · io-*.log(10초) · runner journal 을 묶는다.
 
-사용: ioevents.py [YYYY-MM-DD] [--from HH:MM] [--to HH:MM] [--min-sec N]
+사용: ioevents.py [YYYY-MM-DD] [--from HH:MM] [--to HH:MM] [--min-sec N] [--net]
+  --net: 디스크 대신 net-*.log 의 docker 경로 충돌 구간과 그 사이 끊긴 SSH·삼바, 실행 중이던 job 을 보여 준다.
   기본: 오늘, 3초 이상 이어진 구간.
 이벤트 = 어떤 디스크가 사용률 >= 95% 이거나 probe(/home3 4KB 읽기) >= 500ms 인 초가 이어진 구간(5초 이내 끊김은 하나로).
 각 이벤트에 그 사이 D 상태(디스크 대기)로 잡힌 사용자 프로세스와 실행 중이던 runner job 을 붙인다.
@@ -114,6 +115,38 @@ def load_jobs(day):
     return jobs
 
 
+def net_report(day, lo, hi):
+    p = os.path.join(DIR, "net-%s.log" % day)
+    if not os.path.exists(p):
+        print("%s: net 로그 없음" % day)
+        return 0
+    rows = []
+    for line in open(p, encoding="utf-8", errors="replace"):
+        f = line.split()
+        if len(f) >= 3:
+            rows.append((sec(f[1]), f[2], " ".join(f[3:])))
+    rows = [r for r in rows if lo <= r[0] <= hi]
+    opened, spans = {}, []
+    for t, kind, rest in rows:
+        key = " ".join(rest.split()[:2])
+        if kind == "CONFLICT+":
+            opened[key] = (t, rest)
+        elif kind == "CONFLICT-" and key in opened:
+            spans.append((opened.pop(key)[0], t, rest))
+    spans += [(t, 10 ** 9, r + " (진행 중)") for t, r in opened.values()]
+    if not spans:
+        print("%s: docker 경로 충돌 없음" % day)
+    jobs = load_jobs(day)
+    for s, t, what in sorted(spans):
+        print("■ %s ~ %s  %s" % (hms(s), hms(t) if t < 10 ** 9 else "지금", what))
+        drop = [(x, k, r) for x, k, r in rows if s - 10 <= x <= min(t, 86400) + 10 and k in ("SSH-", "SMB-", "SSH+", "SMB+")]
+        for x, k, r in drop:
+            print("  %s %s %s" % (hms(x), k, r))
+        act = [n for a, b, n in jobs if a <= t and b >= s]
+        print("  실행 중 runner job: %s\n" % (", ".join(act) or "없음"))
+    return 0
+
+
 def main(argv):
     day = dt.date.today().isoformat()
     lo, hi, min_sec = 0, 86400, 3
@@ -127,6 +160,8 @@ def main(argv):
             hi = sec(next(it) + ":59")
         elif a == "--min-sec":
             min_sec = int(next(it))
+        elif a == "--net":
+            return net_report(day, lo, hi)
     evs = [e for e in events(load_lat(day), min_sec) if lo <= e["start"] <= hi]
     if not evs:
         print("%s: 이벤트 없음(기준: 사용률 95%% 이상 또는 probe 500ms 이상이 %d초 이상)" % (day, min_sec))

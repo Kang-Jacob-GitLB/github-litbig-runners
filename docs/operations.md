@@ -47,6 +47,8 @@ docker build -t litbig/gh-runner:latest _container/
 systemctl --user status iolog iolat --no-pager
 tail -f /var/tmp/iolog-jacob/lat-$(date +%F).log
 python3 /home3/jacob/iolog/ioevents.py $(date +%F) --from 13:00 --to 14:00
+python3 /home3/jacob/iolog/ioevents.py $(date +%F) --net     # docker 경로 충돌 구간·끊긴 SSH·삼바
+python3 /home3/jacob/iolog/netstate.py | python3 -m json.tool   # 지금 접속 PC·docker 대역·충돌
 ```
 
 ## 디스크 부하 원인 찾기

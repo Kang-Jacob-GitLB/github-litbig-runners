@@ -23,6 +23,12 @@ export type Slot = {
 export type DiskVal = { util: number; await: number }
 export type Share = { ci: number; people: number; system: number; unknown: number }
 
+// iolog/netstate.py 출력 — 붙은 PC, docker 네트워크 대역, docker 경로가 PC 를 덮는 충돌
+export type NetClient = { ip: string; users: string[]; proto: string[] }
+export type NetNet = { name: string; subnet: string; kind: 'ci' | 'user' | 'system'; label: string; dev: string }
+export type NetConflict = { subnet: string; dev: string; name: string; kind: string; label: string; ips: string[]; live: string[] }
+export type NetState = { t: number; clients: NetClient[]; nets: NetNet[]; conflicts: NetConflict[] }
+
 export type Snapshot = {
   at: number
   slots: Slot[]
@@ -35,6 +41,8 @@ export type Snapshot = {
   live: Record<string, DiskVal> | null
   // 디스크별로 IO 를 누가 냈나(1초 동안의 IO 횟수) — ci·user·system·unknown(커널 writeback). 첫 틱엔 null
   share: Record<string, Share> | null
+  // 네트워크(5초마다) — 아직 못 읽었으면 null
+  net: NetState | null
   error: string | null
 }
 

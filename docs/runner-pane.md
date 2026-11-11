@@ -1,6 +1,6 @@
 # runner-pane mod
 
-Claude Code 의 flightdeck 우측 패널 **안**, flightdeck 카드 아래에 Z840C 러너 상태 카드 2장을 그린다.
+Claude Code 의 flightdeck 우측 패널 **안**, flightdeck 카드 아래에 Z840C 카드 3장(runners·disk·network)을 그린다.
 별도 탭(pane)은 만들지 않는다 — 예전 버전이 연 `runners` pane 이 남아 있으면 시작 시 닫는다.
 
 ## 파일
@@ -25,6 +25,7 @@ Claude Code 의 flightdeck 우측 패널 **안**, flightdeck 카드 아래에 Z8
 | `sh -c 'grep -H Total /sys/fs/cgroup/blkio/…/blkio.throttle.io_serviced'` (root·user.slice·system.slice·gh-runners/*·docker/*) | 그룹별 IO 횟수 — 1초 차이로 디스크 사용률을 CI·사람·시스템·불명으로 나눔(약 6ms) |
 | `$.fs.list('jit/N/_work')` (실행 중 슬롯만, 찾을 때까지) | 저장소 이름 — `_` 로 시작하지 않는 폴더 |
 | `head -c 65536 jit/N/_diag/Worker_*.log` (실행 중 슬롯만, job 당 1회) | 워크플로 이름·실행 번호(`"k": "workflow"`, `"k": "run_number"`) |
+| `python3 iolog/netstate.py` (**5초마다**, 약 0.2초) | 붙은 PC(`who`·`ss :445`, 이름은 `last -i`)·docker bridge 네트워크 대역·`ip route` 의 docker 경로가 아는 PC IP 를 덮는 충돌 |
 
 한 틱 비용은 약 70ms(docker ps 43 · systemctl 12 · journal 증분 9 · tail 5). 앞 틱이 안 끝났으면 건너뛴다.
 GitHub online 은 API 대신 journal 의 러너 출력으로 판단한다: `Listening for Jobs`/`Running job` → online,
@@ -80,3 +81,9 @@ claude plugin test mods/runner-pane       # 6 tests
 ```
 
 tsc 검사는 `mods/runner-pane/.claude-plugin/types/`(엔진이 생성, git 무시)의 tsconfig 를 쓴다.
+- **network · Z840C** 카드: 헤더 오른쪽 `충돌 없음`(초록) / `⚠ 충돌 N`(빨강, 테두리도 빨강), 색 설명 한 줄(`▮ ci  ▮ user  ▮ system`),
+  충돌 줄(`⚠ 대역 네트워크 · 설명 → 걸린 PC IP`), `pc` 목록(사용자·IP·ssh/smb), `docker` 목록(색·대역·이름 · 붙은 컨테이너).
+  - 충돌 = docker 경로(docker0·br-*)가 아는 PC IP(지금 접속 + wtmp 기록)를 덮는 것. 서버가 그 PC 로 가는 응답을 bridge 로 보내
+    SSH·삼바가 끊긴다(2026-11-11 실측). Docker 가 모르는 잔재 경로(data-root 이전 전 bridge)도 판정에 넣지만 목록에는 충돌일 때만 나온다.
+  - 삼바만 붙은 PC 는 같은 IP 의 SSH 기록이 없으면 이름을 `?` 로 둔다(smbstatus 는 root 필요). ci 네트워크는 job 컨테이너 마운트에서 슬롯 번호를 찾는다.
+  - 판정 코드는 로거와 같은 `iolog/netstate.py` — 로거가 10초마다 바뀐 것만 `net-<날짜>.log` 에 남긴다([disk-contention.md](disk-contention.md) 로거 표).
