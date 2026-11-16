@@ -391,7 +391,9 @@ export const register: Register = on => {
   })
 
   // flightdeck pane 아래에 이어 그린다. flightdeck 이 그린 것(next)은 그대로 둔다.
-  on('ui.render', { component: 'Pane', requestId: FLIGHTDECK_PANE }, async ($, e, next) => {
+  // 이 패널은 flightdeck 플러그인이 연다 — plugin: '*' 가 없으면 엔진(2.1.323~)이 남의 플러그인 패널에
+  // 훅을 부르지 않아 카드가 통째로 사라진다(2026-11-16, mods@mccm #64 와 같은 사정).
+  on('ui.render', { component: 'Pane', requestId: FLIGHTDECK_PANE, plugin: '*' }, async ($, e, next) => {
     const above = await next(e)
     if (!here) return above
     const { Box } = $.ui.resolve(e)

@@ -68,6 +68,8 @@ flightdeck 의 `ui.render`(Pane, requestId `flightdeck`) 훅은 `next` 를 부�
 
 - user 계층 안의 순서는 문서화돼 있지 않지만, 실측으로 `~/.claude/settings.json` 의 `enabledPlugins`
   **키 순서**를 따랐다. `runner-pane@litbig-runners` 를 flightdeck 보다 앞에 둔다.
+- 매처는 `{ component: 'Pane', requestId: 'flightdeck', plugin: '*' }` 다. 패널을 연 플러그인이 flightdeck 이라,
+  Claude Code 2.1.323 부터는 `plugin: '*'` 가 없으면 엔진이 이 훅을 부르지 않는다(2026-11-16 실측 — runners·disk·network 카드가 모두 사라졌다).
 - project scope 설치로는 바깥에 걸리지 않았다 → user scope 로 설치.
 - gist `/download` 로 settings 를 덮으면 순서·항목이 바뀔 수 있다. 카드가 사라지면 여기부터 본다.
 - 이 저장소 밖에서 연 세션에서는 `session.root()` 검사로 수집·그리기를 하지 않고 flightdeck 을 그대로 통과시킨다.

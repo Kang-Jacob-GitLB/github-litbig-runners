@@ -83,6 +83,7 @@ GitHub API 는 쓰지 않는다(online 은 journal 의 러너 출력으로 판�
 - 설치: user scope `runner-pane@litbig-runners`(폴더 마켓플레이스라 편집 후 `/reload-plugins` 만으로 반영).
 - **`~/.claude/settings.json` 의 `enabledPlugins` 에서 runner-pane 이 flightdeck 보다 앞에 있어야** 보인다
   (flightdeck 의 Pane 훅이 next 를 안 불러 runner-pane 이 바깥에 걸려야 함). gist `/download` 후 사라지면 이 순서부터 확인.
+- 훅 매처에 **`plugin: '*'`** 가 있어야 한다 — 패널을 연 것은 flightdeck 이라, Claude Code 2.1.323 부터 이게 없으면 훅이 아예 안 불린다(2026-11-16 카드 전부 사라짐).
 - 검사: `claude plugin validate mods/runner-pane`, `claude plugin test mods/runner-pane`.
 - 상세: [docs/runner-pane.md](docs/runner-pane.md)
 
