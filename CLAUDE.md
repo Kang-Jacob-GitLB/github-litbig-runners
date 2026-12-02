@@ -69,7 +69,7 @@ litbig-git org 의 GitHub Actions 셀프호스트 러너를 Z840C 서버에서 �
 ```bash
 systemctl --user status 'github-litbig-jit@*'                 # 슬롯 상태
 journalctl --user -u github-litbig-jit@1 -f                   # 슬롯 로그
-gh api orgs/litbig-git/actions/runners -q '.runners[] | "\(.name) \(.status) \(.busy)"'
+env -u GITHUB_TOKEN GH_CONFIG_DIR=~/.config/gh-runner gh api orgs/litbig-git/actions/runners -q '.runners[] | "\(.name) \(.status) \(.busy)"'   # 러너 전용 토큰
 python3 /home3/jacob/iolog/ioevents.py 2026-11-10 --from 13:00 --to 14:00   # 멈춤 시각 대조
 ```
 

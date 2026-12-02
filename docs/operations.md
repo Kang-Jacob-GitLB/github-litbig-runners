@@ -2,10 +2,13 @@
 
 ## 상태
 
+org 러너 API 는 개인 토큰이 아니라 **러너 전용 토큰**으로 부른다(개인 토큰에는 org 관리 권한을 두지 않는다).
+
 ```bash
+R="env -u GITHUB_TOKEN -u GH_TOKEN GH_CONFIG_DIR=$HOME/.config/gh-runner"   # 러너 전용 토큰
 systemctl --user status 'github-litbig-jit@*' --no-pager
 for i in 1 2 3 4; do echo "$i $(systemctl --user is-active github-litbig-jit@$i)"; done
-gh api orgs/litbig-git/actions/runners -q '.runners[] | select(.name|startswith("ubuntu-z840c-litbig-")) | "\(.name) \(.status) busy=\(.busy)"'
+$R gh api orgs/litbig-git/actions/runners -q '.runners[] | select(.name|startswith("ubuntu-z840c-litbig-")) | "\(.name) \(.status) busy=\(.busy)"'
 docker ps --format '{{.Names}}\t{{.Status}}' | grep -E '^gh-runner|^[0-9a-f]{32}_'
 journalctl --user -u 'github-litbig-jit@*' --since -1h -o cat | grep -E 'Running job|completed with'
 stat -c %h jit/1/bin/Runner.Listener      # 러너 본체 링크 수(정상 5)
@@ -16,7 +19,7 @@ gh api rate_limit -q .resources.core
 
 ```bash
 for i in 1 2 3 4; do
-  b=$(gh api orgs/litbig-git/actions/runners -q ".runners[] | select(.name|startswith(\"ubuntu-z840c-litbig-$i-\")) | select(.status==\"online\") | .busy")
+  b=$($R gh api orgs/litbig-git/actions/runners -q ".runners[] | select(.name|startswith(\"ubuntu-z840c-litbig-$i-\")) | select(.status==\"online\") | .busy")
   [ "$b" = true ] && { echo "slot $i busy — 건너뜀"; continue; }
   systemctl --user restart github-litbig-jit@$i; sleep 15
 done
