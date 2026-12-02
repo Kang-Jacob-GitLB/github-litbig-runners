@@ -4,6 +4,9 @@ litbig-git org 의 GitHub Actions 셀프호스트 러너를 Z840C 서버에서 �
 러너는 **Docker 1회용(JIT) 4슬롯** 구조이고, 같은 서버의 사용자 홈과 HDD 를 나눠 써서 생기는
 디스크 경합을 측정·완화하는 도구(iolog)와 상태 패널(runner-pane mod)도 여기 있다.
 
+> **단기 사용을 위한 임시 저장소다.** 러너 운영을 다른 담당자·litbig-git org 쪽으로 넘기기 전까지만 개인 계정에 둔다.
+> 장기 운영 저장소로 쓰지 말고, 인계 때 org 저장소로 옮기거나 폐기한다.
+
 원격: `git@github.com:Kang-Jacob-GitLB/github-litbig-runners.git` (개인 계정 public — 2026-12-02 전환, 브랜치 main. 비밀 값·자격증명 경로는 화이트리스트 .gitignore 로 계속 막는다)
 
 ## 서버 제약 (먼저 알 것)
@@ -36,6 +39,7 @@ litbig-git org 의 GitHub Actions 셀프호스트 러너를 Z840C 서버에서 �
 | `iolog/` | 디스크 로거 `iolog.sh`·`iolat.py`, 네트워크 충돌 점검 `netstate.py`(로거가 10초마다 `net-*.log`), 분석기 `ioevents.py`(`--net`)·unit 사본 | 추적 |
 | `mods/runner-pane/` | Claude Code mod — flightdeck 패널 아래 러너·디스크 카드 | 추적 |
 | `.claude-plugin/marketplace.json` | 이 저장소를 로컬 마켓플레이스 `litbig-runners` 로 노출 | 추적 |
+| `README.md` | 임시 저장소 안내·문서 링크(GitHub 첫 화면) | 추적 |
 | `docs/` | 상세 문서 | 추적 |
 | `jit/N/` | 슬롯 작업 디렉터리(러너 본체 하드링크·`.runner`·`.credentials`·`_work`) | **절대 커밋 금지** |
 | `_pkg/` | 러너 패키지 `runner.tar.gz`·`VERSION`·공용본 `tree-<버전>/` | 무시 |
