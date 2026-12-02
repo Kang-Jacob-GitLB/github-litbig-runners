@@ -4,7 +4,7 @@ litbig-git org 의 GitHub Actions 셀프호스트 러너를 Z840C 서버에서 �
 러너는 **Docker 1회용(JIT) 4슬롯** 구조이고, 같은 서버의 사용자 홈과 HDD 를 나눠 써서 생기는
 디스크 경합을 측정·완화하는 도구(iolog)와 상태 패널(runner-pane mod)도 여기 있다.
 
-원격: `git@github.com:Kang-Jacob-GitLB/github-litbig-runners.git` (개인 private, 브랜치 main)
+원격: `git@github.com:Kang-Jacob-GitLB/github-litbig-runners.git` (개인 계정 public — 2026-12-02 전환, 브랜치 main. 비밀 값·자격증명 경로는 화이트리스트 .gitignore 로 계속 막는다)
 
 ## 서버 제약 (먼저 알 것)
 
