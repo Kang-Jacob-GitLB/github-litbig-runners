@@ -95,6 +95,13 @@ job 이 취소되면 러너가 job 컨테이너(`<32hex>_<이미지>_<6자리>`)
 
 ## GitHub API 사용량
 
-계정 토큰 한도 5,000/시간. slot.sh 교체 1회당 2~3회(offline 정리·JIT 발급), 패키지 확인 1회/시간,
+등록 API(`generate-jitconfig`·runner 목록·삭제)는 **러너 전용 세분화 토큰**으로 부른다(2026-12-02 개인 classic PAT 에서 교체).
+- 토큰「litbig-runners」: Resource owner `litbig-git`, Organization permissions **Self-hosted runners: Read and write** 만,
+  Repository access 는 Public repositories(사내 private 저장소 접근 없음), 만료 **2027-03-02**. 여러 머신 공용 이름이다.
+- 보관: `~/.config/gh-runner/hosts.yml`(0600, 폴더 0700). unit drop-in `github-litbig-jit@.service.d/token.conf` 의
+  `Environment=GH_CONFIG_DIR=%h/.config/gh-runner` 로 slot.sh 의 gh 만 이 토큰을 본다. 개인 gh(`~/.config/gh`, `~/.bashrc` 의 `GITHUB_TOKEN`)는 그대로.
+- job 컨테이너에는 들어가지 않는다(러너에는 1회용 JIT 설정만 넘긴다). 인수 때 조직 GitHub App 으로 바꿀 예정.
+
+토큰 한도 5,000/시간. slot.sh 교체 1회당 2~3회(offline 정리·JIT 발급), 패키지 확인 1회/시간,
 runner-pane 은 GitHub API 를 쓰지 않는다(journal 로 판단). 한도 초과 시 JIT 발급이 실패해 슬롯이 30초씩 쉬므로
 다른 도구에서 같은 토큰으로 API 를 짧은 주기로 부르지 않는다.

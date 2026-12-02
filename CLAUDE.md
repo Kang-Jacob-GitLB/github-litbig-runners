@@ -36,6 +36,7 @@ litbig-git org 의 GitHub Actions 셀프호스트 러너를 Z840C 서버에서 �
 | `_container/Dockerfile` | 러너 이미지 `litbig/gh-runner:latest`(hosted ubuntu 유사 도구, apt 국내 미러, qemu 미리 설치) | 추적 |
 | `_container/wrap/docker` | job 컨테이너에 같은 CPU·메모리 제한·ccache·SDK 마운트를 붙이고, job 네트워크를 `10.250.x.0/24` 로 잡는 docker 래퍼(수정 즉시 모든 슬롯에 반영 — `.new` 로 쓰고 `mv`) | 추적 |
 | `_container/github-litbig-jit@.service` | 슬롯 systemd user unit(원본은 `~/.config/systemd/user/`, 내용 동일) | 추적 |
+| `_container/github-litbig-jit@.service.d/token.conf` | unit drop-in — 러너 등록에 쓰는 gh 를 러너 전용 토큰(`GH_CONFIG_DIR=~/.config/gh-runner`)으로 돌린다 | 추적 |
 | `iolog/` | 디스크 로거 `iolog.sh`·`iolat.py`, 네트워크 충돌 점검 `netstate.py`(로거가 10초마다 `net-*.log`), 분석기 `ioevents.py`(`--net`)·unit 사본 | 추적 |
 | `mods/runner-pane/` | Claude Code mod — flightdeck 패널 아래 러너·디스크 카드 | 추적 |
 | `.claude-plugin/marketplace.json` | 이 저장소를 로컬 마켓플레이스 `litbig-runners` 로 노출 | 추적 |
@@ -55,7 +56,7 @@ litbig-git org 의 GitHub Actions 셀프호스트 러너를 Z840C 서버에서 �
   1. 이 슬롯 이름의 offline 등록 삭제 → 6시간 넘은 고아 job 컨테이너·`github_network_*` 삭제
   2. 러너 패키지 최신화(1시간 1회) → 슬롯 비우기(root 컨테이너로 `rm -rf jit/N`)
   3. 러너 본체를 공용본 `_pkg/tree-<버전>` 에서 **하드링크**(`cp -al`)로 깐다
-  4. `generate-jitconfig` 로 JIT 등록 → `docker run --rm gh-runner-N` 으로 job 1건 → 종료
+  4. `generate-jitconfig` 로 JIT 등록(토큰: 러너 전용 세분화 PAT `~/.config/gh-runner`, 개인 gh 와 분리 — 2026-12-02) → `docker run --rm gh-runner-N` 으로 job 1건 → 종료
 - 러너 컨테이너: `--cpus=16 --cpu-shares=256 --memory=24g`, `--cgroup-parent=/gh-runners`(필수 — 러너가
   `/proc/1/cgroup` 의 `:/docker/` 를 보면 container: job 을 거부), docker.sock 공유, 슬롯·캐시는 **호스트와 같은 절대경로**로 마운트.
 - 라벨 `self-hosted, Linux, X64, ubuntu-z840c-litbig`. 이름 `ubuntu-z840c-litbig-<N>-<epoch36>`.
